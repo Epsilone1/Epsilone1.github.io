@@ -1,0 +1,323 @@
+// Tests unitaires du cœur logique : node --test unit.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  randomInt, randomId, shuffle, derangement, drawPairs, isValidDraw,
+  cleanName, isValidName, nameKey, sanitizeRoom,
+  toB64u, fromB64u, deriveRoom, seal, unseal, newIdentity, isPublicKey, pairKey, sealResult, openResult,
+  parseState, parseJoin, parseResult, parseNack, compareAuthority, formatExport, createStore, isId,
+  MAX_NAME_LENGTH, MAX_PLAYERS, DEFAULT_ROOM,
+} from '../js/core.js';
+
+test('randomInt reste dans les bornes et couvre toutes les valeurs', () => {
+  const seen = new Set();
+  for (let i = 0; i < 2000; i++) {
+    const v = randomInt(7);
+    assert.ok(Number.isInteger(v) && v >= 0 && v < 7);
+    seen.add(v);
+  }
+  assert.equal(seen.size, 7);
+  assert.equal(randomInt(1), 0);
+  assert.throws(() => randomInt(0));
+  assert.throws(() => randomInt(1.5));
+});
+
+test('randomId : longueur et alphabet', () => {
+  const id = randomId(12);
+  assert.match(id, /^[a-z0-9]{12}$/);
+  assert.ok(isId(id));
+  assert.notEqual(randomId(12), randomId(12));
+});
+
+test('shuffle conserve les éléments sans modifier l’original', () => {
+  const src = [1, 2, 3, 4, 5, 6];
+  const out = shuffle(src);
+  assert.deepEqual(src, [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(out.slice().sort(), src);
+});
+
+test('derangement : personne ne se tire soi-même, de 2 à 60 joueurs', () => {
+  for (let n = 2; n <= MAX_PLAYERS; n++) {
+    for (let k = 0; k < 20; k++) {
+      const p = derangement(n);
+      assert.equal(p.length, n);
+      assert.deepEqual(p.slice().sort((a, b) => a - b), Array.from({ length: n }, (_, i) => i));
+      assert.ok(p.every((v, i) => v !== i), `point fixe pour n=${n}`);
+    }
+  }
+  assert.throws(() => derangement(1));
+  assert.throws(() => derangement(0));
+});
+
+test('derangement : les 9 dérangements de 4 éléments sortent tous, à peu près équitablement', () => {
+  const counts = new Map();
+  const N = 9000;
+  for (let i = 0; i < N; i++) {
+    const key = derangement(4).join('');
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  assert.equal(counts.size, 9);
+  for (const [key, c] of counts) {
+    // attendu 1000 chacun ; écart-type ≈ 30 -> marge très large
+    assert.ok(c > 800 && c < 1200, `dérangement ${key} : ${c}`);
+  }
+});
+
+test('drawPairs produit un tirage valide', () => {
+  const ids = ['aaaaaa', 'bbbbbb', 'cccccc', 'dddddd', 'eeeeee'];
+  for (let i = 0; i < 200; i++) {
+    const pairs = drawPairs(ids);
+    assert.ok(isValidDraw(ids, pairs));
+    assert.deepEqual(pairs.map((p) => p.from), ids);
+  }
+  assert.throws(() => drawPairs(['aaaaaa', 'aaaaaa']));
+  assert.throws(() => drawPairs(['aaaaaa']));
+});
+
+test('isValidDraw refuse les tirages truqués ou incomplets', () => {
+  const ids = ['aaaaaa', 'bbbbbb', 'cccccc'];
+  assert.ok(isValidDraw(ids, [{ from: 'aaaaaa', to: 'bbbbbb' }, { from: 'bbbbbb', to: 'cccccc' }, { from: 'cccccc', to: 'aaaaaa' }]));
+  assert.ok(!isValidDraw(ids, [{ from: 'aaaaaa', to: 'aaaaaa' }, { from: 'bbbbbb', to: 'cccccc' }, { from: 'cccccc', to: 'bbbbbb' }]));
+  assert.ok(!isValidDraw(ids, [{ from: 'aaaaaa', to: 'bbbbbb' }, { from: 'bbbbbb', to: 'aaaaaa' }]));
+  assert.ok(!isValidDraw(ids, [{ from: 'aaaaaa', to: 'bbbbbb' }, { from: 'bbbbbb', to: 'cccccc' }, { from: 'cccccc', to: 'bbbbbb' }]));
+  assert.ok(!isValidDraw(ids, null));
+  assert.ok(!isValidDraw(['aaaaaa'], []));
+});
+
+test('cleanName : espaces, caractères invisibles, longueur', () => {
+  assert.equal(cleanName('  Marie   Claire \n'), 'Marie Claire');
+  assert.equal(cleanName('Zo\u200Bé\u202E'), 'Zoé');
+  assert.equal(cleanName('e\u0301'), 'é'); // NFC
+  assert.equal(cleanName(''), '');
+  assert.equal(cleanName('   '), '');
+  assert.equal(cleanName(null), '');
+  assert.equal(cleanName(42), '');
+  assert.equal(Array.from(cleanName('x'.repeat(100))).length, MAX_NAME_LENGTH);
+  assert.equal(Array.from(cleanName('🎅'.repeat(40))).length, MAX_NAME_LENGTH);
+  assert.equal(cleanName('<img src=x onerror=alert(1)>'), '<img src=x onerror=alert'); // tronqué, et de toute façon affiché en texte brut
+});
+
+test('isValidName', () => {
+  assert.ok(isValidName('Léa'));
+  assert.ok(isValidName('Jean-Baptiste'));
+  assert.ok(isValidName('Mamie Jo'));
+  assert.ok(isValidName('R2'));
+  assert.ok(!isValidName(''));
+  assert.ok(!isValidName('---'));
+  assert.ok(!isValidName('🎅'));
+  assert.ok(!isValidName(' Léa'));
+  assert.ok(!isValidName(undefined));
+});
+
+test('nameKey rapproche les variantes d’un même prénom', () => {
+  assert.equal(nameKey('Léa'), nameKey('LEA'));
+  assert.equal(nameKey('Jean-Baptiste'), nameKey('jean baptiste'));
+  assert.equal(nameKey('  Zoé '), nameKey('zoe'));
+  assert.notEqual(nameKey('Marie'), nameKey('Marie D.'));
+  assert.notEqual(nameKey('Léa'), nameKey('Léo'));
+});
+
+test('sanitizeRoom', () => {
+  assert.equal(sanitizeRoom(null), DEFAULT_ROOM);
+  assert.equal(sanitizeRoom(''), DEFAULT_ROOM);
+  assert.equal(sanitizeRoom('Famille Dupont 2026 !'), 'famille-dupont-2026');
+  assert.equal(sanitizeRoom('Noël'), 'noel');
+  assert.equal(sanitizeRoom('../../etc'), 'etc');
+  assert.ok(sanitizeRoom('a'.repeat(100)).length <= 32);
+  assert.match(sanitizeRoom('x'.repeat(31) + '-y'), /^[a-z0-9-]{1,32}$/);
+});
+
+test('base64url aller-retour', () => {
+  const bytes = new Uint8Array(300).map((_, i) => (i * 7) % 256);
+  assert.deepEqual(fromB64u(toB64u(bytes)), bytes);
+  assert.ok(!/[+/=]/.test(toB64u(bytes)));
+  assert.throws(() => fromB64u('pas du base64 !'));
+});
+
+test('deriveRoom : déterministe, et distinct d’un salon à l’autre', async () => {
+  const a1 = await deriveRoom('ns', 'noel');
+  const a2 = await deriveRoom('ns', 'noel');
+  const b = await deriveRoom('ns', 'amis');
+  const c = await deriveRoom('autre', 'noel');
+  assert.equal(a1.topicBase, a2.topicBase);
+  assert.match(a1.topicBase, /^ss1\/[0-9a-f]{24}$/);
+  assert.notEqual(a1.topicBase, b.topicBase);
+  assert.notEqual(a1.topicBase, c.topicBase);
+  const wire = await seal(a1.key, { bonjour: 'Noël' });
+  assert.deepEqual(await unseal(a2.key, wire), { bonjour: 'Noël' });
+  assert.equal(await unseal(b.key, wire), null);
+  assert.equal(await unseal(c.key, wire), null);
+});
+
+test('seal/unseal : IV aléatoire, rejet des messages abîmés', async () => {
+  const { key } = await deriveRoom('ns', 'noel');
+  const w1 = await seal(key, { n: 1 });
+  const w2 = await seal(key, { n: 1 });
+  assert.notEqual(w1, w2);
+  assert.equal(await unseal(key, ''), null);
+  assert.equal(await unseal(key, 'x'.repeat(50)), null);
+  assert.equal(await unseal(key, null), null);
+  assert.equal(await unseal(key, w1.slice(0, -2) + (w1.endsWith('AA') ? 'BB' : 'AA')), null);
+  assert.equal(await unseal(key, await seal(key, [1, 2, 3])), null); // un tableau n'est pas un message
+  assert.equal(await unseal(key, 'A'.repeat(30000)), null);
+});
+
+test('seal/unseal : une enveloppe est liée à son sujet (pas de rejeu sur un autre sujet)', async () => {
+  const { key } = await deriveRoom('ns', 'noel');
+  const wire = await seal(key, { t: 'leave', pid: 'aaaaaa' }, 'ss1/abc/p/aaaaaa');
+  assert.deepEqual(await unseal(key, wire, 'ss1/abc/p/aaaaaa'), { t: 'leave', pid: 'aaaaaa' });
+  assert.equal(await unseal(key, wire, 'ss1/abc/p/bbbbbb'), null);
+  assert.equal(await unseal(key, wire), null);
+});
+
+test('tirage chiffré : seul le destinataire peut le lire', async () => {
+  const host = await newIdentity();
+  const alice = await newIdentity();
+  const bob = await newIdentity();
+  assert.ok(isPublicKey(host.pub) && isPublicKey(alice.pub));
+
+  const ctx = { sid: 'sid123', round: 1, pid: 'alice1' };
+  const hostToAlice = await pairKey(host.priv, alice.pub, host.pub, alice.pub);
+  const box = await sealResult(hostToAlice, ctx, { to: 'Mamie Jo', toId: 'mamie1' });
+
+  const aliceKey = await pairKey(alice.priv, host.pub, host.pub, alice.pub);
+  assert.deepEqual(await openResult(aliceKey, ctx, box), { to: 'Mamie Jo', toId: 'mamie1' });
+
+  const bobKey = await pairKey(bob.priv, host.pub, host.pub, bob.pub);
+  assert.equal(await openResult(bobKey, ctx, box), null);
+  // mauvais tour, mauvaise session, mauvais destinataire : refusé (données associées)
+  assert.equal(await openResult(aliceKey, { ...ctx, round: 2 }, box), null);
+  assert.equal(await openResult(aliceKey, { ...ctx, sid: 'autre1' }, box), null);
+  assert.equal(await openResult(aliceKey, { ...ctx, pid: 'bobby1' }, box), null);
+  assert.equal(await openResult(aliceKey, ctx, 'n-importe-quoi'), null);
+});
+
+test('tirage chiffré : même taille quel que soit le prénom', async () => {
+  const host = await newIdentity();
+  const guest = await newIdentity();
+  const key = await pairKey(host.priv, guest.pub, host.pub, guest.pub);
+  const ctx = { sid: 'sid123', round: 1, pid: 'guest1' };
+  const short = await sealResult(key, ctx, { to: 'Jo', toId: 'aaaaaa' });
+  const long = await sealResult(key, ctx, { to: 'É'.repeat(MAX_NAME_LENGTH), toId: 'z'.repeat(24) });
+  assert.equal(short.length, long.length);
+});
+
+test('parseState valide et nettoie', () => {
+  const pub = 'A'.repeat(87);
+  const ok = {
+    v: 1, t: 'state', host: 'hosthost', era: 5, seq: 9, sid: 'sidsid', phase: 'lobby', round: 0, hpub: pub,
+    players: [{ id: 'aaaaaa', name: ' Léa ', extra: 'x' }],
+  };
+  const s = parseState(ok);
+  assert.deepEqual(s.players, [{ id: 'aaaaaa', name: 'Léa' }]);
+  assert.equal(s.inst, null);
+  assert.equal(parseState({ ...ok, inst: 'abcdef12' }).inst, 'abcdef12');
+  assert.equal(parseState({ ...ok, inst: '<script>' }).inst, null);
+  // une « ère » est une date : celles qui prétendent venir du futur sont refusées
+  assert.ok(parseState({ ...ok, era: Date.now() }));
+  assert.equal(parseState({ ...ok, era: Date.now() + 10 * 86400000 }), null);
+  assert.equal(parseState({ ...ok, era: Number.MAX_SAFE_INTEGER }), null);
+  assert.equal(parseState({ ...ok, era: Infinity }), null);
+  assert.equal(parseState({ ...ok, v: 2 }), null);
+  assert.equal(parseState({ ...ok, phase: 'autre' }), null);
+  assert.equal(parseState({ ...ok, era: -1 }), null);
+  assert.equal(parseState({ ...ok, seq: 1.5 }), null);
+  assert.equal(parseState({ ...ok, hpub: 'court' }), null);
+  assert.equal(parseState({ ...ok, players: 'non' }), null);
+  assert.equal(parseState({ ...ok, players: [{ id: 'aaaaaa', name: 'A' }, { id: 'aaaaaa', name: 'B' }] }), null);
+  assert.equal(parseState({ ...ok, players: [{ id: '__proto__', name: 'A' }] }), null);
+  assert.equal(parseState({ ...ok, players: [{ id: 'aaaaaa', name: '   ' }] }), null);
+  assert.equal(parseState({ ...ok, players: Array.from({ length: MAX_PLAYERS + 1 }, (_, i) => ({ id: `p${String(i).padStart(6, '0')}`, name: 'x' })) }), null);
+  assert.equal(parseState(null), null);
+});
+
+test('parseJoin', () => {
+  const pub = 'B'.repeat(87);
+  const base = { v: 1, t: 'join', pid: 'pidpid', pub, name: 'Théo', sid: null };
+  assert.deepEqual(parseJoin(base), { pid: 'pidpid', pub, name: 'Théo', host: null, era: null, sid: null, got: null, claim: false, at: null });
+  assert.equal(parseJoin({ ...base, at: 1765000000000 }).at, 1765000000000);
+  assert.equal(parseJoin({ ...base, at: 'hier' }).at, null);
+  assert.equal(parseJoin({ ...base, sid: 'sidsid', host: 'hosthost', era: Number.MAX_SAFE_INTEGER }), null);
+  const bound = parseJoin({ ...base, sid: 'sidsid', host: 'hosthost', era: 3, got: 1, claim: true });
+  assert.equal(bound.sid, 'sidsid');
+  assert.equal(bound.got, 1);
+  assert.equal(bound.claim, true);
+  assert.equal(parseJoin({ ...base, sid: 'sidsid' }), null); // session annoncée sans organisateur
+  assert.equal(parseJoin({ ...base, name: '🎅' }), null);
+  assert.equal(parseJoin({ ...base, pub: 'x' }), null);
+  assert.equal(parseJoin({ ...base, pid: 'A B' }), null);
+  assert.equal(parseJoin({ ...base, t: 'leave' }), null);
+});
+
+test('parseResult et parseNack', () => {
+  const r = { v: 1, t: 'result', host: 'hosthost', sid: 'sidsid', pid: 'pidpid', round: 1, box: 'abc' };
+  assert.deepEqual(parseResult(r), { host: 'hosthost', sid: 'sidsid', pid: 'pidpid', round: 1, box: 'abc' });
+  assert.equal(parseResult({ ...r, box: 'x'.repeat(601) }), null);
+  assert.equal(parseResult({ ...r, round: '1' }), null);
+  const n = { v: 1, t: 'nack', host: 'hosthost', sid: 'sidsid', pid: 'pidpid', reason: 'name-taken' };
+  assert.deepEqual(parseNack(n), { host: 'hosthost', sid: 'sidsid', pid: 'pidpid', reason: 'name-taken' });
+  assert.equal(parseNack({ ...n, reason: 'inconnu' }), null);
+});
+
+test('compareAuthority : ère, puis organisateur, puis séquence', () => {
+  const a = { host: 'aaaaaa', era: 10, seq: 5 };
+  assert.ok(compareAuthority({ ...a, era: 11, seq: 0 }, a) > 0);
+  assert.ok(compareAuthority({ ...a, era: 9, seq: 99 }, a) < 0);
+  assert.ok(compareAuthority({ ...a, seq: 6 }, a) > 0);
+  assert.equal(compareAuthority({ ...a }, a), 0);
+  // même ère, deux organisateurs : le plus petit identifiant l'emporte, peu importe la séquence
+  assert.ok(compareAuthority({ host: 'aaaaaa', era: 10, seq: 0 }, { host: 'bbbbbb', era: 10, seq: 99 }) > 0);
+  assert.ok(compareAuthority({ host: 'bbbbbb', era: 10, seq: 99 }, { host: 'aaaaaa', era: 10, seq: 0 }) < 0);
+});
+
+test('formatExport : une ligne par participant', () => {
+  const txt = formatExport({
+    room: 'noel',
+    drawnAt: Date.UTC(2026, 11, 24, 18, 0),
+    pairs: [{ from: 'Léa', to: 'Jean-Baptiste' }, { from: 'Jean-Baptiste', to: 'Théo' }, { from: 'Théo', to: 'Léa' }],
+  });
+  assert.match(txt, /SANTA SECRET/);
+  assert.match(txt, /Participants : 3/);
+  assert.match(txt, /Léa\s+→ {2}Jean-Baptiste/);
+  assert.match(txt, /Jean-Baptiste {2}→ {2}Théo/);
+  assert.match(txt, /Théo\s+→ {2}Léa/);
+  assert.ok(txt.includes('\r\n'));
+  const lines = txt.split('\r\n');
+  // la liste est triée par prénom (pas dans l'ordre du tirage) et repoussée loin sous l'avertissement
+  const rows = lines.filter((line) => line.includes('→'));
+  assert.deepEqual(rows.map((line) => line.split('→')[0].trim()), ['Jean-Baptiste', 'Léa', 'Théo']);
+  const first = lines.findIndex((line) => line.includes('→'));
+  assert.ok(first > 30, 'un aperçu du fichier ne doit pas montrer les tirages');
+  assert.ok(lines.slice(0, first).some((line) => /SPOILER/.test(line)));
+});
+
+test('createStore : stockage réel, et repli en mémoire si le stockage est interdit', () => {
+  const data = new Map();
+  const real = createStore({
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => data.set(k, String(v)),
+    removeItem: (k) => data.delete(k),
+  });
+  assert.equal(real.persistent, true);
+  assert.equal(real.get('x'), null);
+  assert.equal(real.set('x', { a: 1 }), true);
+  assert.deepEqual(real.get('x'), { a: 1 });
+  real.remove('x');
+  assert.equal(real.get('x'), null);
+  data.set('casse', '{pas du json');
+  assert.equal(real.get('casse'), null);
+
+  const forbidden = createStore({
+    getItem() { throw new Error('SecurityError'); },
+    setItem() { throw new Error('QuotaExceededError'); },
+    removeItem() { throw new Error('SecurityError'); },
+  });
+  assert.equal(forbidden.persistent, false);
+  assert.equal(forbidden.set('x', { a: 2 }), false);
+  assert.deepEqual(forbidden.get('x'), { a: 2 });
+
+  const none = createStore(null);
+  assert.equal(none.persistent, false);
+  none.set('y', { b: 1 });
+  assert.deepEqual(none.get('y'), { b: 1 });
+});

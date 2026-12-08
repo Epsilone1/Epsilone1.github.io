@@ -129,7 +129,7 @@ function lzwLossy(n, prefer, cost) {
  * @param {number} [o.lossyFirst]   seuil du LZW avec pertes pour la première image (complète)
  * @returns {Buffer}
  */
-export function encodeGif({ width, height, frames, delay, palette, dither = 9, keep = 9, lossy = 16, lossyFirst = 6 }) {
+export function encodeGif({ width, height, frames, delay, palette, dither = 6, keep = 8, lossy = 14, lossyFirst = 5 }) {
   if (palette.length > 255) throw new Error('255 couleurs au maximum (un index est réservé à la transparence)');
   const N = width * height;
   const pal = new Int16Array(256 * 3);

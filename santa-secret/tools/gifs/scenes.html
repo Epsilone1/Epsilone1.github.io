@@ -106,12 +106,17 @@ function ellipse(ctx, x, y, rx, ry, style) {
   ctx.fill();
 }
 
-// Rayons festifs qui tournent (rot doit avancer d'un multiple de TAU / n par boucle).
-function rays(ctx, x, y, n, rot, style, r = 220) {
+// Rayons festifs qui s'estompent vers l'extérieur (pour qu'ils tournent en boucle,
+// rot doit avancer d'un multiple de TAU / n par boucle).
+function rays(ctx, x, y, n, rot, rgb, a, r = 220) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(rot);
-  ctx.fillStyle = style;
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+  g.addColorStop(0, `rgba(${rgb},${a})`);
+  g.addColorStop(0.5, `rgba(${rgb},${a * 0.6})`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g;
   for (let i = 0; i < n; i++) {
     const a = (i * TAU) / n;
     ctx.beginPath();
@@ -233,7 +238,7 @@ function makeConfetti(seed, n) {
   return Array.from({ length: n }, (_, i) => ({
     x: r() * (W + 20) - 10, y: r(), k: 1, sw: 4 + r() * 8, m: 1 + Math.floor(r() * 2), p: r(),
     rot: r() * TAU, kr: [1, -1, 2, -2][Math.floor(r() * 4)], kf: 2 + Math.floor(r() * 3), pf: r(),
-    w: 3.5 + r() * 3, h: 2 + r() * 1.5, round: r() < 0.25,
+    w: 5 + r() * 3, h: 3 + r() * 1.5, round: r() < 0.25,
     c: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
   }));
 }
@@ -500,7 +505,7 @@ function caption(ctx, text, x, y, size, o = {}) {
 const SCENES = [
   {
     id: 'ho-ho-ho',
-    frames: 25,
+    frames: 24,
     delay: 8,
     alt: 'Père Noël qui rit aux éclats : « Ho ho ho ! »',
     setup() {
@@ -509,7 +514,7 @@ const SCENES = [
     },
     draw(ctx, t) {
       nightSky(ctx);
-      rays(ctx, 120, 74, 12, 0.13, 'rgba(246,196,83,0.07)');
+      rays(ctx, 120, 74, 12, 0.13, '246,196,83', 0.14, 170);
       glow(ctx, 120, 74, 92, '246,196,83', 0.3);
       drawStars(ctx, this.stars, t);
       snowHills(ctx, 128);
@@ -518,7 +523,6 @@ const SCENES = [
       const b = mod(t * 3, 1);
       const up = Math.sin(Math.PI * b);
       const contact = Math.pow(1 - up, 4);
-      ellipse(ctx, 120, 136, 36 - 9 * up, 5 - 1.5 * up, 'rgba(14,34,70,0.22)');
       // petites étincelles qui jaillissent à chaque rebond
       const k = seg(b, 0, 0.7);
       for (let i = 0; i < 6; i++) {
@@ -526,9 +530,18 @@ const SCENES = [
         const r = 50 + 26 * easeOut(k);
         sparkle(ctx, 120 + Math.cos(a) * r * 1.05, 84 + Math.sin(a) * r * 0.85, 5 * (1 - k) + 1, '255,236,170', 1 - k);
       }
-      drawEmoji(ctx, '🎅', 120, 133 - 15 * up, 92, {
-        ay: 1, rot: 0.07 * wave(t, 3), sx: 1 + 0.06 * contact, sy: 1 - 0.07 * contact, shadow: true,
+      drawEmoji(ctx, '🎅', 120, 152 - 13 * up, 92, {
+        ay: 1, rot: 0.06 * wave(t, 3), sx: 1 + 0.06 * contact, sy: 1 - 0.07 * contact, shadow: true,
       });
+      // congère au premier plan : le Père Noël surgit de derrière
+      ctx.fillStyle = vgrad(ctx, [[0, '#ffffff'], [0.5, '#eef4fd'], [1, '#c9daf1']], 132, H);
+      ctx.beginPath();
+      ctx.moveTo(0, 146);
+      ctx.bezierCurveTo(40, 136, 80, 134, 120, 134);
+      ctx.bezierCurveTo(160, 134, 200, 137, W, 143);
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.fill();
       const word = [0, 0, -1, 1, 1, -1, 2, 2, -1, 2];
       caption(ctx, 'Ho ho ho !', 120, 170, 38, {
         fx: (i) => {
@@ -680,12 +693,7 @@ const SCENES = [
       // étoile : halo et rayons qui tournent
       const pulse = 0.5 + 0.5 * wave(t, 2);
       glow(ctx, cx, 20, 30 + 6 * pulse, '255,220,120', 0.45 + 0.2 * pulse);
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, 20, 40, 0, TAU);
-      ctx.clip();
-      rays(ctx, cx, 20, 10, (t * TAU) / 10, 'rgba(255,230,150,0.16)', 40);
-      ctx.restore();
+      rays(ctx, cx, 20, 10, (t * TAU) / 10, '255,230,150', 0.4, 38);
 
       // ombre au sol
       ellipse(ctx, cx, 136, 64, 7, 'rgba(14,34,70,0.18)');
@@ -800,12 +808,10 @@ const SCENES = [
       };
       gift(66, 120, 24, 18, '#d62839', '#f6c453');
       gift(150, 124, 20, 14, '#f6c453', '#d62839');
-      gift(88, 128, 14, 11, '#f4f9ff', '#1f8a55');
+      gift(89, 127, 15, 12, '#1f8a55', '#f6c453');
 
       drawFlakes(ctx, this.flakes.slice(8), t);
-      caption(ctx, 'Vive le vent !', 120, 170, 34, {
-        fx: (i, c, n) => ({ dy: 1.8 * wave(t, 1, -i / n) }),
-      });
+      caption(ctx, 'Vive le vent !', 120, 170, 34);
       vignette(ctx, 0.3);
     },
   },
@@ -825,7 +831,7 @@ const SCENES = [
       // un petit cadeau et deux étincelles tournent autour de la tête
       const orbit = [0, 1, 2].map((i) => {
         const a = TAU * (t + i / 3);
-        return { i, a, x: 120 + Math.cos(a) * 64, y: 62 + Math.sin(a) * 20, front: Math.sin(a) > 0 };
+        return { i, a, x: 120 + Math.cos(a) * 62, y: 56 + Math.sin(a) * 18, front: Math.sin(a) > 0 };
       });
       const drawOrbit = (o) => {
         const depth = 0.75 + 0.25 * Math.sin(o.a);
@@ -834,11 +840,15 @@ const SCENES = [
       };
       orbit.filter((o) => !o.front).forEach(drawOrbit);
       const lean = wave(t, 1);
-      drawEmoji(ctx, '🤫', 120 + 7 * lean, 64 + 1.5 * wave(t, 2, 0.25), 86, { rot: 0.11 * lean, shadow: true });
+      drawEmoji(ctx, '🤫', 120 + 7 * lean, 56 + 1.5 * wave(t, 2, 0.25), 80, { rot: 0.11 * lean, shadow: true });
       orbit.filter((o) => o.front).forEach(drawOrbit);
       // « Chut… » : les points apparaissent un à un
       caption(ctx, 'Chut...', 120, 140, 38, {
-        fx: (i) => (i >= 4 ? { a: t > 0.12 + (i - 4) * 0.16 ? 1 : 0.18, dy: 0 } : {}),
+        fx: (i) => {
+          if (i < 4) return {};
+          const k = seg(t, 0.1 + (i - 4) * 0.16, 0.22 + (i - 4) * 0.16);
+          return { a: k > 0 ? 1 : 0, s: k > 0 ? 1 + 0.5 * Math.sin(Math.PI * k) : 1 };
+        },
       });
       caption(ctx, 'c’est secret !', 120, 170, 28, { style: 'white' });
       vignette(ctx, 0.35);
@@ -847,7 +857,7 @@ const SCENES = [
 
   {
     id: 'bonhomme',
-    frames: 25,
+    frames: 24,
     delay: 8,
     alt: 'Bonhomme de neige qui grelotte sous la neige : « Brrr ! »',
     setup() {
@@ -866,21 +876,22 @@ const SCENES = [
       const shiver = smooth(clamp(wave(t, 2, 0.1) * 1.8, 0, 1));
       const sign = f % 2 ? 1 : -1;
       const sway = wave(t, 1);
-      ellipse(ctx, 120, 140, 34, 5, 'rgba(14,34,70,0.2)');
-      drawEmoji(ctx, '⛄', 120 + 1.6 * shiver * sign, 142, 108, { ay: 1, rot: 0.07 * sway, shadow: true });
-      // traits de froid
+      ellipse(ctx, 120, 137, 36, 5.5, 'rgba(40,70,120,0.22)');
+      drawEmoji(ctx, '⛄', 120 + 1.6 * shiver * sign, 139, 100, { ay: 1, rot: 0.06 * sway, shadow: true });
+      // traits de froid (zigzags) de part et d'autre de la tête
       if (shiver > 0.05) {
         ctx.save();
-        ctx.strokeStyle = `rgba(200,235,255,${0.9 * shiver})`;
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = `rgba(214,240,255,${0.95 * shiver})`;
+        ctx.lineWidth = 1.8;
         ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
         for (const side of [-1, 1]) {
-          for (let i = 0; i < 3; i++) {
-            const x = 120 + side * (52 + i * 2) + side * shiver * 2;
-            const y = 60 + i * 13;
+          for (let i = 0; i < 2; i++) {
+            const x = 120 + side * (33 + i * 7 + shiver * 2) + 6 * sway;
+            const y = 52 + i * 6;
             ctx.beginPath();
             ctx.moveTo(x, y);
-            ctx.quadraticCurveTo(x + side * 4, y + 3, x + side * 1, y + 7);
+            for (let z = 1; z <= 4; z++) ctx.lineTo(x + side * (z % 2) * 3, y + z * 3.5);
             ctx.stroke();
           }
         }
@@ -968,7 +979,7 @@ const SCENES = [
       // renne (retourné pour regarder vers la droite)
       drawEmoji(ctx, '🦌', 66, 10 + gallop, 44, { ay: 1, flip: true, rot: -0.06 + 0.05 * wave(t, 5, 0.2) });
       // Père Noël et cadeaux dans le traîneau
-      drawEmoji(ctx, '🎁', -22, -4, 18, { rot: -0.15 });
+      drawEmoji(ctx, '🎁', -23, -12, 17, { rot: -0.18 });
       drawEmoji(ctx, '🎅', -4, -2, 28, { ay: 1, rot: 0.05 * wave(t, 5) });
       // traîneau
       ctx.lineJoin = 'round';
@@ -1015,24 +1026,25 @@ const SCENES = [
       ctx.stroke();
       ctx.restore();
 
-      caption(ctx, 'En route !', 120, 174, 32, { style: 'white' });
+      caption(ctx, 'En route !', 120, 173, 36, { style: 'white' });
       vignette(ctx, 0.3);
     },
   },
 
   {
     id: 'hate',
-    frames: 25,
+    frames: 24,
     delay: 8,
     alt: 'Émoji aux yeux étoilés qui trépigne sous les confettis : « J’ai hâte ! »',
+    gif: { lossy: 18, keep: 9 },
     setup() {
-      this.confetti = makeConfetti(81, 36);
+      this.confetti = makeConfetti(81, 20);
     },
     draw(ctx, t) {
       nightSky(ctx, '#16305e');
-      rays(ctx, 120, 70, 14, 0.11, 'rgba(246,196,83,0.08)');
+      rays(ctx, 120, 70, 14, 0.11, '246,196,83', 0.15, 170);
       glow(ctx, 120, 70, 96, '246,196,83', 0.35);
-      drawConfetti(ctx, this.confetti.slice(0, 18), t);
+      drawConfetti(ctx, this.confetti.slice(0, 10), t);
       // quatre petits sauts d'impatience par boucle
       const b = mod(t * 4, 1);
       const up = Math.sin(Math.PI * b);
@@ -1046,12 +1058,10 @@ const SCENES = [
         const v = k < 0.5 ? Math.sin(Math.PI * k * 2) : 0;
         sparkle(ctx, x, y, 2 + 8 * v, '255,236,170', v);
       });
-      drawConfetti(ctx, this.confetti.slice(18), t);
+      drawConfetti(ctx, this.confetti.slice(10), t);
       caption(ctx, 'J’ai hâte !', 120, 166, 44, {
-        fx: (i, c, n) => {
-          const v = Math.max(0, Math.sin(TAU * (t * 2 - i / n * 0.5)));
-          return { dy: -5 * v, s: 1 + 0.06 * v };
-        },
+        // le « ! » sautille à chaque saut
+        fx: (i, c, n) => (i === n - 1 ? { dy: -5 * Math.sin(Math.PI * mod(t * 4, 1)), rot: 0.15 * wave(t, 2) } : {}),
       });
       vignette(ctx, 0.3);
     },

@@ -9,14 +9,14 @@
 
 /** Collection du site : identifiant (= nom du fichier dans gifs/) et description pour les lecteurs d'écran. */
 export const GIF_PACK = [
-  { id: 'ho-ho-ho', alt: 'Le Père Noël qui rit : Ho ho ho !' },
-  { id: 'joyeux-noel', alt: 'Joyeux Noël ! sous la neige' },
-  { id: 'cadeau', alt: 'Un cadeau qui saute : Un cadeau ?!' },
-  { id: 'sapin', alt: 'Un sapin qui scintille' },
-  { id: 'chut', alt: 'Chut… c\'est secret !' },
-  { id: 'bonhomme', alt: 'Un bonhomme de neige qui grelotte : Brrr !' },
-  { id: 'traineau', alt: 'Le traîneau du Père Noël passe devant la lune' },
-  { id: 'hate', alt: 'Trop impatient : J\'ai hâte !' },
+  { id: 'ho-ho-ho', alt: 'Père Noël qui rit aux éclats : « Ho ho ho ! »' },
+  { id: 'joyeux-noel', alt: 'Neige qui tombe sur un village la nuit : « Joyeux Noël ! »' },
+  { id: 'cadeau', alt: 'Cadeau qui gigote puis saute en faisant des étincelles : « Un cadeau ?! »' },
+  { id: 'sapin', alt: 'Sapin de Noël aux guirlandes qui scintillent : « Vive le vent ! »' },
+  { id: 'chut', alt: 'Émoji qui fait chut avec le doigt : « Chut… c’est secret ! »' },
+  { id: 'bonhomme', alt: 'Bonhomme de neige qui grelotte sous la neige : « Brrr ! »' },
+  { id: 'traineau', alt: 'Renne et traîneau du Père Noël qui passent devant la lune : « En route ! »' },
+  { id: 'hate', alt: 'Émoji aux yeux étoilés qui trépigne sous les confettis : « J’ai hâte ! »' },
 ];
 
 const PACK_SIZE = { w: 240, h: 180 };

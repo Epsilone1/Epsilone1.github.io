@@ -10,7 +10,7 @@
 // dans le navigateur. C'est un verrou contre les curieux, pas contre quelqu'un qui réécrirait la page.
 //
 // Changer de mot de passe : node santa-secret/tools/admin-password.mjs, puis remplacer ADMIN_LOCK.
-import { toB64u, fromB64u } from './core.js';
+import { toB64u, fromB64u } from './core.js?v=20261208-1509';
 
 export const ADMIN_LOCK = {
   salt: '_FnZ_5rCfO7rUB_8raJ5dg',

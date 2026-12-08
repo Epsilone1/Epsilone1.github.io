@@ -150,7 +150,7 @@ function downloadBlob(filename, blob) {
  * fichier…), plus fiable que les téléchargements ; ailleurs, c'est un téléchargement classique.
  * Renvoie 'shared', 'downloaded' ou 'cancelled'.
  */
-export async function saveTextFile(filename, content) {
+export async function saveTextFile(filename, content, type = 'text/plain') {
   // BOM UTF-8 : le Bloc-notes de Windows affiche correctement les accents
   const parts = [String.fromCharCode(0xfeff), content];
   let touch = false;
@@ -159,7 +159,7 @@ export async function saveTextFile(filename, content) {
   } catch { /* vieux navigateur */ }
   if (touch && typeof File === 'function' && typeof navigator.canShare === 'function') {
     try {
-      const file = new File(parts, filename, { type: 'text/plain' });
+      const file = new File(parts, filename, { type });
       if (navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: filename });
         return 'shared';
@@ -169,7 +169,7 @@ export async function saveTextFile(filename, content) {
       // partage impossible ici : on retombe sur le téléchargement
     }
   }
-  downloadBlob(filename, new Blob(parts, { type: 'text/plain;charset=utf-8' }));
+  downloadBlob(filename, new Blob(parts, { type: `${type};charset=utf-8` }));
   return 'downloaded';
 }
 

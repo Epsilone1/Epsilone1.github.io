@@ -3,12 +3,12 @@
 import {
   randomId, newIdentity, pairKey, sealResult, drawPairs, isValidDraw, nameKey, cleanName,
   parseState, parseJoin, parseSay, compareAuthority, formatExport, isId, isPublicKey, isValidName, MAX_PLAYERS,
-  cleanChatEntry, chatWindow, CHAT_KEEP,
-} from './core.js';
-import { inviteUrl } from './config.js';
-import { sound } from './fx.js';
-import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js';
-import qrcode from '../lib/qrcode.mjs';
+  cleanChatEntry, chatWindow, CHAT_KEEP, formatExportHtml,
+} from './core.js?v=20261208-1509';
+import { inviteUrl, VERSION } from './config.js?v=20261208-1509';
+import { sound } from './fx.js?v=20261208-1509';
+import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1509';
+import qrcode from '../lib/qrcode.mjs?v=20261208-1509';
 
 const VIEWS = `
   <section class="card view" id="a-boot">
@@ -33,6 +33,7 @@ const VIEWS = `
       <button type="button" class="btn ghost" id="conflict-retry">🔄 Vérifier à nouveau</button>
       <button type="button" class="btn ghost" id="conflict-resume" hidden>↩️ Reprendre mon tirage ici</button>
       <button type="button" class="btn ghost" id="conflict-export" hidden>📄 Exporter mon tirage (.txt)</button>
+      <button type="button" class="btn ghost" id="conflict-export-html" hidden>🌐 Exporter mon tirage (.html)</button>
     </div>
     <p class="center muted small" style="margin-top:14px">Un seul organisateur à la fois : pour gérer ce tirage, retourne sur l'appareil qui l'a lancé.</p>
     <p class="center"><button type="button" class="linklike" id="conflict-takeover">Organiser un nouveau tirage ici…</button></p>
@@ -73,6 +74,7 @@ const VIEWS = `
         <div class="banner ok" id="drawn-banner" role="status"></div>
         <div class="banner" id="export-nudge" role="status" hidden>💾 Exporte le fichier maintenant et garde-le de côté : le tirage n'est conservé que dans ce navigateur, qui peut l'oublier d'ici Noël.</div>
         <button type="button" class="btn green" id="export-btn">📄 Exporter les résultats (.txt)</button>
+        <button type="button" class="btn green" id="export-html-btn">🌐 Exporter en page web (.html)</button>
         <button type="button" class="btn ghost" id="redraw-btn">🔁 Refaire le tirage</button>
       </div>
 
@@ -805,22 +807,27 @@ export function mountHost(app, root, { chat = null } = {}) {
   }
 
   /** Disponible aussi quand cette page est en retrait : le tirage qu'elle détient reste exportable. */
-  async function exportTxt() {
+  async function exportResults(format = 'txt') {
     if (!H || H.phase !== 'drawn' || (status !== 'active' && status !== 'conflict')) return;
     const { sid, round } = H;
+    const html = format === 'html';
     const ok = await confirmDialog({
       title: 'Attention, spoiler !',
-      text: 'Ce fichier contient TOUS les tirages, y compris le tien. Enregistre-le sans l\'ouvrir si tu veux garder la surprise.',
-      ok: '📄 Exporter',
+      text: html
+        ? 'Cette page contient TOUS les tirages, y compris le tien. Chaque tirage y est caché derrière le prénom de celui qui offre : touche seulement celui que tu cherches.'
+        : 'Ce fichier contient TOUS les tirages, y compris le tien. Enregistre-le sans l\'ouvrir si tu veux garder la surprise.',
+      ok: html ? '🌐 Exporter' : '📄 Exporter',
     });
     if (!ok || !H || H.sid !== sid || H.round !== round || H.phase !== 'drawn') return;
     const name = (pid) => (player(pid) ? player(pid).name : '?');
-    const content = formatExport({
+    const data = {
       room: cfg.room,
       drawnAt: H.drawnAt,
       pairs: H.pairs.map((pair) => ({ from: name(pair.from), to: name(pair.to) })),
-    });
-    const outcome = await saveTextFile(`santa-secret-${cfg.room}.txt`, content);
+    };
+    const outcome = html
+      ? await saveTextFile(`santa-secret-${cfg.room}.html`, formatExportHtml(data), 'text/html')
+      : await saveTextFile(`santa-secret-${cfg.room}.txt`, formatExport(data));
     if (outcome === 'cancelled' || !H || H.sid !== sid || H.round !== round) return;
     if (!H.exported) {
       H.exported = true;
@@ -1015,7 +1022,7 @@ export function mountHost(app, root, { chat = null } = {}) {
       node.className = 'status wait';
       label.textContent = 'Reconnexion en cours…';
     }
-    $('#net-detail').textContent = net.total > 1 ? `Liaisons avec l'atelier du Père Noël : ${netUp} sur ${net.total}` : '';
+    $('#net-detail').textContent = `${net.total > 1 ? `Liaisons avec l'atelier du Père Noël : ${netUp} sur ${net.total} · ` : ''}version ${VERSION}`;
     const notes = [];
     if (!store.persistent) notes.push('⚠️ Navigation privée : garde cet onglet ouvert jusqu\'au bout, sinon la liste et le tirage seront perdus.');
     if (netUp === 0 && downSince > 0 && Date.now() - downSince > T.netTrouble) {
@@ -1063,6 +1070,7 @@ export function mountHost(app, root, { chat = null } = {}) {
     }
     $('#conflict-resume').hidden = !mine;
     $('#conflict-export').hidden = !(mine && H.phase === 'drawn');
+    $('#conflict-export-html').hidden = !(mine && H.phase === 'drawn');
   }
 
   function paintChatAdmin() {
@@ -1117,8 +1125,10 @@ export function mountHost(app, root, { chat = null } = {}) {
   $('#redraw-btn').addEventListener('click', redraw);
   $('#reset-btn').addEventListener('click', resetAll);
   $('#chat-clear-btn').addEventListener('click', clearChat);
-  $('#export-btn').addEventListener('click', exportTxt);
-  $('#conflict-export').addEventListener('click', exportTxt);
+  $('#export-btn').addEventListener('click', () => exportResults('txt'));
+  $('#export-html-btn').addEventListener('click', () => exportResults('html'));
+  $('#conflict-export').addEventListener('click', () => exportResults('txt'));
+  $('#conflict-export-html').addEventListener('click', () => exportResults('html'));
   $('#conflict-retry').addEventListener('click', () => {
     if (status === 'conflict') startProbe();
   });

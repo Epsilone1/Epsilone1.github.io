@@ -3,9 +3,9 @@
 import {
   cleanName, isValidName, nameKey, randomId, randomInt, newIdentity, pairKey, openResult,
   parseState, parseNack, parseResult, compareAuthority, isId, isPublicKey, MAX_NAME_LENGTH,
-} from './core.js';
-import { confettiBurst, sound, prefersReducedMotion } from './fx.js';
-import { el, showView, toast, keepAwake } from './ui.js';
+} from './core.js?v=20261208-1509';
+import { confettiBurst, sound, prefersReducedMotion } from './fx.js?v=20261208-1509';
+import { el, showView, toast, keepAwake } from './ui.js?v=20261208-1509';
 
 const VIEWS = `
   <section class="card view" id="v-join" hidden>

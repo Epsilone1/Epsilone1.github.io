@@ -401,3 +401,26 @@ test('mot de passe de l’atelier : verrou publié bien formé, mauvais mots de 
   assert.equal(await isAdminKey(await deriveAdminKey('autre', lock), lock), false);
   assert.equal(await isAdminKey('A'.repeat(43), lock), false);
 });
+
+test('version : chaque fichier du site est appelé avec la version courante (cache des navigateurs)', async () => {
+  const { check } = await import('../tools/version.mjs');
+  const { version, problems } = check();
+  assert.match(version, /^[A-Za-z0-9._-]+$/);
+  assert.deepEqual(problems, [], 'lancer : node santa-secret/tools/version.mjs');
+});
+
+test('export .html : page autonome, sans script, prénoms échappés, triée, chaque tirage replié', async () => {
+  const { formatExportHtml } = await import('../js/core.js');
+  const html = formatExportHtml({
+    room: 'noel',
+    drawnAt: Date.UTC(2026, 11, 8, 20, 0),
+    pairs: [{ from: 'Zoé', to: '<img src=x onerror=alert(1)>' }, { from: 'Ana', to: 'Zoé & "Co"' }],
+  });
+  assert.match(html, /^<!doctype html>/);
+  assert.doesNotMatch(html, /<script|<img|https?:\/\//i);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /Zoé &amp; &quot;Co&quot;/);
+  assert.ok(html.indexOf('>Ana<') < html.indexOf('>Zoé<'), 'trié par prénom');
+  assert.equal((html.match(/<details>/g) || []).length, 2);
+  assert.match(html, /2 participants/);
+});

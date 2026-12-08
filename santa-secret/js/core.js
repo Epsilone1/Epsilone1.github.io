@@ -574,6 +574,64 @@ export function formatExport({ room, drawnAt, pairs }) {
   return lines.filter((line) => line !== null).join('\r\n');
 }
 
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/**
+ * Page web autonome (.html) pour l'organisateur : rien à installer, s'ouvre hors ligne.
+ * Chaque tirage est replié derrière le prénom de celui qui offre (« Léa offre à… ») : on ne
+ * dévoile que celui qu'on cherche. Aucun script, aucune ressource externe ; tout est échappé.
+ */
+export function formatExportHtml({ room, drawnAt, pairs }) {
+  const date = new Date(drawnAt || Date.now());
+  const when = Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' });
+  const sorted = pairs.slice().sort((a, b) => a.from.localeCompare(b.from, 'fr', { sensitivity: 'base' }));
+  const items = sorted.map((p) => `    <li><details><summary><span class="from">${escapeHtml(p.from)}</span> offre à…</summary><p class="to">🎁 ${escapeHtml(p.to)}</p></details></li>`).join('\n');
+  return `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Santa Secret – résultats du tirage (${escapeHtml(room)})</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; padding: 28px 16px 48px; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #2b1a17; background: linear-gradient(180deg, #060f24, #0e2246 45%, #1b4070); }
+  main { max-width: 520px; margin: 0 auto; padding: 26px 20px 22px; border-radius: 22px; background: #fffaf0; box-shadow: 0 18px 40px rgba(0, 0, 0, .4); border-top: 9px solid #d62839; }
+  h1 { margin: 0 0 4px; text-align: center; font-size: 30px; color: #a3122a; }
+  .meta { margin: 0 0 14px; text-align: center; color: #6d564e; font-size: 15px; }
+  .warn { margin: 0 0 18px; padding: 12px 14px; border-radius: 14px; background: #fff1cf; color: #6b4700; font-weight: 600; text-align: center; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li + li { margin-top: 8px; }
+  details { border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 2px #ecdcbd; }
+  summary { cursor: pointer; padding: 12px 16px; font-weight: 700; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: "🎅 "; }
+  details[open] summary { color: #14613b; }
+  .to { margin: 0; padding: 0 16px 14px; font-size: 22px; font-weight: 800; color: #a3122a; }
+  footer { margin-top: 18px; text-align: center; color: #6d564e; font-size: 14px; }
+  @media print { body { background: #fff; } main { box-shadow: none; } details > .to { display: block; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎄 Santa Secret 🎄</h1>
+  <p class="meta">Salon « ${escapeHtml(room)} »${when ? ` · tirage du ${escapeHtml(when)}` : ''} · ${sorted.length} participants</p>
+  <p class="warn">🤫 Attention, spoiler ! Touche seulement le prénom de la personne dont tu cherches le tirage.</p>
+  <ul>
+${items}
+  </ul>
+  <footer>Joyeux Noël ! 🎁</footer>
+</main>
+</body>
+</html>
+`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Stockage local (tolérant aux navigations privées)                  */
 /* ------------------------------------------------------------------ */

@@ -5,9 +5,9 @@
 // monde (sujet c, conservé par les relais pour ceux qui arrivent). « Tout réinitialiser » l'efface.
 // Sur la page de l'organisateur, il écrit avec son prénom s'il est inscrit, sinon en tant
 // qu'« organisateur », et il peut supprimer un message.
-import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261208-1535';
-import { GIF_PACK, gifInfo } from './gifs.js?v=20261208-1535';
-import { el, toast } from './ui.js?v=20261208-1535';
+import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261208-1701';
+import { GIF_PACK, gifInfo } from './gifs.js?v=20261208-1701';
+import { el, toast, confirmDialog } from './ui.js?v=20261208-1701';
 
 const TEMPLATE = `
   <section class="card chat" id="chat" hidden aria-labelledby="chat-title">
@@ -264,20 +264,31 @@ export function mountChat(app, root) {
     let view = views.get(m.id);
     if (!view) {
       const meta = el('div', { class: 'msg-meta' });
-      const bubble = el('div', { class: 'msg-bubble' }, m.text ? el('p', { class: 'msg-text', text: m.text }) : null, m.gif ? gifNode(m.gif) : null);
-      const node = el('div', { dataset: { id: m.id } }, bubble, meta);
-      view = { node, who: null, meta, state: null };
+      const node = el('div', { dataset: m.org ? { id: m.id } : { id: m.id, pid: m.pid } }, meta);
+      view = { node, who: null, bubble: null, content: null, meta, state: null };
       views.set(m.id, view);
       if (painted) {
         node.classList.add('enter');
         node.addEventListener('animationend', () => node.classList.remove('enter'), { once: true });
       }
     }
+    // contenu de la bulle : ne change que si l'organisateur (dé)bloque l'auteur
+    const content = `${m.blocked ? 1 : 0}|${m.text}|${m.gif || ''}`;
+    if (content !== view.content) {
+      view.content = content;
+      const bubble = m.blocked
+        ? el('div', { class: 'msg-bubble' }, el('p', { class: 'msg-text', text: m.text }), el('span', { class: 'msg-scream', attrs: { 'aria-hidden': 'true' }, text: '😱' }))
+        : el('div', { class: 'msg-bubble' }, m.text ? el('p', { class: 'msg-text', text: m.text }) : null, m.gif ? gifNode(m.gif) : null);
+      if (view.bubble) view.bubble.replaceWith(bubble);
+      else view.node.insertBefore(bubble, view.meta);
+      view.bubble = bubble;
+      view.state = null;
+    }
     const state = `${item.mine ? 'm' : ''}${item.pending ? 'p' : ''}${item.failed ? 'f' : ''}${showName ? 'n' : ''}${moderate ? 'x' : ''}`;
     if (state !== view.state) {
       view.state = state;
       const enter = view.node.classList.contains('enter');
-      view.node.className = ['msg', item.mine && 'mine', m.org && 'org', item.pending && 'pending', item.failed && 'failed', enter && 'enter'].filter(Boolean).join(' ');
+      view.node.className = ['msg', item.mine && 'mine', m.org && 'org', m.blocked && 'blocked', item.pending && 'pending', item.failed && 'failed', enter && 'enter'].filter(Boolean).join(' ');
       if (showName && !view.who) {
         view.who = whoNode(m);
         view.node.prepend(view.who);
@@ -363,6 +374,7 @@ export function mountChat(app, root) {
     const show = !!s && !hidden;
     $('#chat').hidden = !show;
     if (!show) return;
+    $('#chat').classList.toggle('moderating', canModerate());
     const wasStuck = stick;
     const wasPainted = painted && logNode.clientHeight > 0;
     const added = paintLog();
@@ -371,10 +383,10 @@ export function mountChat(app, root) {
     const note = $('#chat-note');
     if (!participant && organiser) {
       note.hidden = false;
-      note.textContent = 'Tu n\'es pas inscrit au tirage : tes messages s\'affichent au nom de « l\'organisateur ». Supprime un message avec ✕.';
+      note.textContent = 'Tu n\'es pas inscrit au tirage : tes messages s\'affichent au nom de « l\'organisateur ». Supprime un message avec ✕ ; appuie longtemps sur un prénom pour le mettre sur la liste noire du chat.';
     } else if (canModerate()) {
       note.hidden = false;
-      note.textContent = 'Organisateur : supprime un message avec ✕.';
+      note.textContent = 'Organisateur : supprime un message avec ✕ ; appuie longtemps sur un prénom pour le mettre sur la liste noire du chat (ou l\'en sortir).';
     } else {
       note.hidden = true;
     }
@@ -457,6 +469,69 @@ export function mountChat(app, root) {
     stick = logNode.scrollHeight - logNode.scrollTop - logNode.clientHeight < 40;
     if (stick) $('#chat-jump').hidden = true;
   }, { passive: true });
+  /* Liste noire (organisateur) : appui long sur un prénom ou une bulle, ou clic droit. */
+
+  const LONG_PRESS_MS = 550;
+  let press = null;
+
+  function cancelPress() {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.node.classList.remove('pressing');
+    press = null;
+  }
+
+  async function askBlock(pid) {
+    if (!canModerate() || !organiser.block || !log) return;
+    const msgs = log.msgs.filter((m) => m.pid === pid);
+    if (!msgs.length) return;
+    const name = msgs[msgs.length - 1].name;
+    const blocked = msgs.some((m) => m.blocked);
+    try {
+      if (navigator.vibrate) navigator.vibrate(30);
+    } catch { /* pas de vibreur */ }
+    const ok = await confirmDialog(blocked
+      ? { title: 'Sortir de la liste noire ?', text: `${name} retrouve la parole : ses vrais messages réapparaissent pour tout le monde.`, ok: 'Débloquer' }
+      : { title: 'Liste noire 😱', text: `Tous les messages de ${name}, même ceux déjà écrits, seront remplacés pour tout le monde par « ${name} est bloqué(e) parce que ses propos sont limités. »`, ok: 'Bloquer 😱', danger: true });
+    if (ok && canModerate() && organiser.block) organiser.block(pid);
+  }
+
+  function pressTarget(event) {
+    if (!canModerate()) return null;
+    const hit = event.target.closest && event.target.closest('.msg-who, .msg-bubble');
+    const node = hit && hit.closest('.msg');
+    return node && node.dataset.pid && !node.classList.contains('pending') && !node.classList.contains('failed') ? node : null;
+  }
+
+  logNode.addEventListener('pointerdown', (event) => {
+    cancelPress();
+    if (event.button > 0) return;
+    const node = pressTarget(event);
+    if (!node) return;
+    node.classList.add('pressing');
+    press = {
+      node,
+      x: event.clientX,
+      y: event.clientY,
+      timer: setTimeout(() => {
+        const pid = node.dataset.pid;
+        cancelPress();
+        askBlock(pid);
+      }, LONG_PRESS_MS),
+    };
+  });
+  logNode.addEventListener('pointermove', (event) => {
+    if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 10) cancelPress();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave', 'scroll']) logNode.addEventListener(type, cancelPress, { passive: true });
+  logNode.addEventListener('contextmenu', (event) => {
+    const node = pressTarget(event);
+    if (!node) return;
+    event.preventDefault(); // clic droit (ordinateur) ou menu de l'appui long (téléphone)
+    if (press) return; // l'appui long s'en charge
+    askBlock(node.dataset.pid);
+  });
+
   for (const type of ['wheel', 'touchstart', 'keydown']) {
     logNode.addEventListener(type, () => {
       autoScrollUntil = 0;
@@ -502,7 +577,7 @@ export function mountChat(app, root) {
     setOrganiser(next) {
       const same = organiser && next && sameSession(organiser, next);
       if (same || (!organiser && !next)) return;
-      organiser = next ? { host: next.host, sid: next.sid, post: next.post, remove: next.remove } : null;
+      organiser = next ? { host: next.host, sid: next.sid, post: next.post, remove: next.remove, block: next.block } : null;
       refresh();
     },
     /** Masque le chat (pendant l'animation du tirage). */

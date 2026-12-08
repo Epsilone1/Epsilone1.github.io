@@ -424,3 +424,21 @@ test('export .html : page autonome, sans script, prénoms échappés, triée, ch
   assert.equal((html.match(/<details>/g) || []).length, 2);
   assert.match(html, /2 participants/);
 });
+
+test('chat : liste noire, tous les messages de la personne sont remplacés avant de partir sur le réseau', async () => {
+  const { chatWindow, parseChat, blockedText, PROTOCOL } = await import('../js/core.js');
+  const entries = [
+    { id: 'msg000001', pid: 'pid000001', name: 'Léa', text: 'secret', gif: 'p:sapin', at: 1 },
+    { id: 'msg000002', pid: 'pid000002', name: 'Tom', text: 'salut', at: 2 },
+    { id: 'msg000003', org: true, text: 'bienvenue', at: 3 },
+  ];
+  const win = chatWindow(entries, new Set(['pid000001']));
+  assert.deepEqual(win[0], { id: 'msg000001', at: 1, pid: 'pid000001', name: 'Léa', text: blockedText('Léa'), blocked: true });
+  assert.equal(blockedText('Léa'), 'Léa est bloqué(e) parce que ses propos sont limités.');
+  assert.ok(!JSON.stringify(win).includes('secret'));
+  assert.deepEqual(win.slice(1), entries.slice(1));
+  const parsed = parseChat({ v: PROTOCOL, t: 'chat', host: 'host00001', sid: 'sid000001', rev: 1, msgs: win });
+  assert.equal(parsed.msgs[0].blocked, true);
+  assert.equal(parsed.msgs[1].blocked, undefined);
+  assert.deepEqual(chatWindow(entries), entries, 'sans liste noire, rien ne change');
+});

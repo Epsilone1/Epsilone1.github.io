@@ -3,7 +3,7 @@
 
 @font-face {
   font-family: "Mountains of Christmas";
-  src: url("../fonts/mountains-of-christmas-latin-700-normal.woff2?v=20261208-1535") format("woff2");
+  src: url("../fonts/mountains-of-christmas-latin-700-normal.woff2?v=20261208-1701") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -971,3 +971,23 @@ details.more > summary {
 .chat-gif-pick:focus-visible,
 .msg-del:focus-visible,
 .chat-jump:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+
+/* Liste noire du chat (pour rire) : bulle rouge, 😱 sur deux lignes à droite */
+.msg.blocked .msg-bubble {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--red);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--red-dark), 0 2px 6px rgba(163, 18, 42, 0.3);
+}
+.msg.blocked .msg-text { font-weight: 700; }
+.msg-scream { flex: none; font-size: 40px; line-height: 1; } /* ≈ deux lignes de texte */
+.icon-btn.mute { font-size: 17px; filter: grayscale(1); opacity: 0.55; }
+.icon-btn.mute.on { filter: none; opacity: 1; background: #fde3e6; }
+
+/* Organisateur : appui long sur un prénom / une bulle pour la liste noire */
+.chat.moderating .msg[data-pid] .msg-who,
+.chat.moderating .msg[data-pid] .msg-bubble { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; cursor: context-menu; }
+.chat .msg.pressing .msg-bubble { transform: scale(0.96); transition: transform 0.5s ease; }
+.chat .msg.pressing .msg-who { opacity: 0.6; }

@@ -1,7 +1,7 @@
 // Santa Secret — page des participants.
-import { createApp } from './app.js?v=20261208-1535';
-import { mountGuest } from './guest.js?v=20261208-1535';
-import { mountChat } from './chat.js?v=20261208-1535';
+import { createApp } from './app.js?v=20261208-1701';
+import { mountGuest } from './guest.js?v=20261208-1701';
+import { mountChat } from './chat.js?v=20261208-1701';
 
 const root = document.getElementById('guest-root');
 

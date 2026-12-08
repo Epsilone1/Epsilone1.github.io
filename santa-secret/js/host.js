@@ -4,11 +4,11 @@ import {
   randomId, newIdentity, pairKey, sealResult, drawPairs, isValidDraw, nameKey, cleanName,
   parseState, parseJoin, parseSay, compareAuthority, formatExport, isId, isPublicKey, isValidName, MAX_PLAYERS,
   cleanChatEntry, chatWindow, CHAT_KEEP, formatExportHtml,
-} from './core.js?v=20261208-1535';
-import { inviteUrl, VERSION } from './config.js?v=20261208-1535';
-import { sound } from './fx.js?v=20261208-1535';
-import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1535';
-import qrcode from '../lib/qrcode.mjs?v=20261208-1535';
+} from './core.js?v=20261208-1701';
+import { inviteUrl, VERSION } from './config.js?v=20261208-1701';
+import { sound } from './fx.js?v=20261208-1701';
+import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1701';
+import qrcode from '../lib/qrcode.mjs?v=20261208-1701';
 
 const VIEWS = `
   <section class="card view" id="a-boot">
@@ -178,6 +178,7 @@ export function mountHost(app, root, { chat = null } = {}) {
       touchedAt,
       chat: Array.isArray(raw.chat) ? raw.chat.slice(-CHAT_KEEP).map(cleanChatEntry).filter(Boolean) : [],
       chatRev: Number.isSafeInteger(raw.chatRev) && raw.chatRev >= 0 ? raw.chatRev : 0,
+      blocked: Array.isArray(raw.blocked) ? raw.blocked.filter((pid) => isId(pid) && ids.has(pid)) : [],
     };
   }
 
@@ -218,6 +219,7 @@ export function mountHost(app, root, { chat = null } = {}) {
       touchedAt: 0,
       chat: [],
       chatRev: 0,
+      blocked: [],
     };
     oldSessionAt = 0;
     pairKeys.clear();
@@ -449,7 +451,7 @@ export function mountHost(app, root, { chat = null } = {}) {
   /* ---------------- chat ---------------- */
 
   function chatMessage() {
-    return { t: 'chat', host: H.hostId, sid: H.sid, rev: H.chatRev, msgs: chatWindow(H.chat) };
+    return { t: 'chat', host: H.hostId, sid: H.sid, rev: H.chatRev, msgs: chatWindow(H.chat, new Set(H.blocked)) };
   }
 
   /** Republie les derniers messages (conservés par les relais pour ceux qui arrivent). */
@@ -524,6 +526,19 @@ export function mountHost(app, root, { chat = null } = {}) {
     save();
     publishChat();
     paintChatAdmin();
+  }
+
+  /** Liste noire du chat (pour rire) : tous les messages de ce participant sont remplacés. */
+  function toggleBlocked(pid) {
+    const p = player(pid);
+    if (status !== 'active' || !p) return;
+    const on = !H.blocked.includes(pid);
+    H.blocked = on ? H.blocked.concat(pid) : H.blocked.filter((x) => x !== pid);
+    H.chatRev += 1;
+    save();
+    publishChat();
+    paint();
+    toast(on ? `${p.name} est sur la liste noire du chat 😱` : `${p.name} peut de nouveau parler librement 🙂`);
   }
 
   async function clearChat() {
@@ -689,6 +704,7 @@ export function mountHost(app, root, { chat = null } = {}) {
     });
     if (!ok || status !== 'active' || H.phase !== 'lobby' || !player(pid)) return;
     H.players = H.players.filter((x) => x.id !== pid);
+    H.blocked = H.blocked.filter((x) => x !== pid);
     H.removed.push(pid);
     H.removed = H.removed.slice(-200);
     pairKeys.delete(pid);
@@ -790,7 +806,7 @@ export function mountHost(app, root, { chat = null } = {}) {
     for (const claim of claims.values()) nack(claim.pid, 'refused');
     Object.assign(H, {
       sid: randomId(10), phase: 'lobby', round: 0, players: [], removed: [], pairs: [], drawnAt: 0, exported: false,
-      chat: [], chatRev: H.chatRev + 1,
+      chat: [], chatRev: H.chatRev + 1, blocked: [],
     });
     if (identity) Object.assign(H, { pub: identity.pub, priv: identity.priv });
     pairKeys.clear();
@@ -859,7 +875,8 @@ export function mountHost(app, root, { chat = null } = {}) {
       if (pair.to === oldId) pair.to = claim.pid;
     }
     Object.assign(target, { id: claim.pid, pub: claim.pub, got: null, seen: Date.now() });
-    let moved = false;
+    let moved = H.blocked.includes(oldId);
+    H.blocked = H.blocked.map((x) => (x === oldId ? claim.pid : x));
     for (const m of H.chat) {
       if (m.pid === oldId) {
         m.pid = claim.pid; // ses messages restent les siens sur son nouvel appareil
@@ -949,6 +966,17 @@ export function mountHost(app, root, { chat = null } = {}) {
           el('span', { class: online ? 'presence on' : 'presence', title: online ? 'En ligne' : 'Hors ligne' }),
           el('span', { class: 'nm', text: p.id === mine ? `${p.name} (toi)` : p.name }),
           tag ? el('span', { class: tagClass, text: tag }) : null,
+          el('button', {
+            type: 'button',
+            class: H.blocked.includes(p.id) ? 'icon-btn mute on' : 'icon-btn mute',
+            text: '🤐',
+            title: H.blocked.includes(p.id) ? 'Débloquer dans le chat' : 'Bloquer dans le chat (liste noire)',
+            attrs: {
+              'aria-label': H.blocked.includes(p.id) ? `Débloquer ${p.name} dans le chat` : `Bloquer ${p.name} dans le chat`,
+              'aria-pressed': H.blocked.includes(p.id) ? 'true' : 'false',
+            },
+            onclick: () => toggleBlocked(p.id),
+          }),
           H.phase === 'lobby'
             ? el('button', {
                 type: 'button',
@@ -1083,7 +1111,7 @@ export function mountHost(app, root, { chat = null } = {}) {
 
   function syncChat() {
     if (!chat) return;
-    chat.setOrganiser(status === 'active' && H ? { host: H.hostId, sid: H.sid, post: postAsOrganiser, remove: removeChat } : null);
+    chat.setOrganiser(status === 'active' && H ? { host: H.hostId, sid: H.sid, post: postAsOrganiser, remove: removeChat, block: toggleBlocked } : null);
   }
 
   function paint() {

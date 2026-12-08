@@ -505,18 +505,32 @@ export function cleanChatEntry(m) {
   if (org) entry.org = true;
   else Object.assign(entry, { pid, name });
   if (gif) entry.gif = gif;
+  if (!org && m.blocked === true) entry.blocked = true;
   return entry;
 }
 
-/** Les derniers messages, autant qu'il en tient dans un paquet (du plus ancien au plus récent). */
-export function chatWindow(entries) {
+/** Ce qui remplace les messages d'un participant mis sur liste noire par l'organisateur (pour rire). */
+export function blockedText(name) {
+  return `${name} est bloqué(e) parce que ses propos sont limités.`;
+}
+
+/**
+ * Les derniers messages, autant qu'il en tient dans un paquet (du plus ancien au plus récent).
+ * `blocked` : identifiants des participants sur liste noire ; leurs messages sont remplacés ici,
+ * avant de partir sur le réseau (les originaux restent chez l'organisateur).
+ */
+export function chatWindow(entries, blocked = null) {
   const out = [];
   let bytes = 0;
   for (let i = entries.length - 1; i >= 0 && out.length < CHAT_WINDOW; i--) {
-    const size = encoder.encode(JSON.stringify(entries[i])).length + 1;
+    let entry = entries[i];
+    if (blocked && entry.pid && blocked.has(entry.pid)) {
+      entry = { id: entry.id, at: entry.at, pid: entry.pid, name: entry.name, text: blockedText(entry.name), blocked: true };
+    }
+    const size = encoder.encode(JSON.stringify(entry)).length + 1;
     if (bytes + size > CHAT_WINDOW_BYTES) break;
     bytes += size;
-    out.push(entries[i]);
+    out.push(entry);
   }
   return out.reverse();
 }

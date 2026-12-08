@@ -389,7 +389,7 @@ test('l’organisateur retire un prénom ; le participant peut changer de préno
   const b = await w.guest('Farceur');
   await rosterCount(admin, 2);
 
-  await admin.click('#roster li:nth-child(2) .icon-btn');
+  await admin.click('#roster li:nth-child(2) .icon-btn:not(.mute)');
   await confirmModal(admin);
   await rosterCount(admin, 1);
   await visible(b, '#v-join');
@@ -948,11 +948,11 @@ test('chat : l’organisateur inscrit écrit avec son prénom ; rien ne se perd 
   await chatCount(ana, 1);
   assert.deepEqual(await chatTexts(ana), ['Vincent: Coucou Ana']);
   // fluidité : un nouveau message s'ajoute sans recréer (ni réanimer) ceux déjà affichés
+  await admin.waitForFunction(() => !document.querySelector('#chat-log .msg.enter'), null, { timeout: 5000 });
   await admin.$eval('#chat-log .msg', (node) => { node.__kept = true; });
   await say(ana, 'Coucou !');
   await chatCount(admin, 2);
   assert.equal(await admin.$eval('#chat-log .msg', (node) => node.__kept === true && !node.classList.contains('enter')), true);
-  await admin.waitForFunction(() => !document.querySelector('#chat-log .msg.enter'), null, { timeout: 5000 });
 
   // rechargements : l'organisateur garde l'historique, le participant le retrouve
   await admin.reload();
@@ -971,6 +971,52 @@ test('chat : l’organisateur inscrit écrit avec son prénom ; rien ne se perd 
   await visible(ana, '#chat');
   await say(ana, 'Trop bien 🎁');
   await chatCount(ben, 3);
+
+  // liste noire (pour rire) : TOUS les messages d'Ana, même déjà écrits, sont remplacés chez tout le monde
+  await admin.click('#roster li:has-text("Ana") .mute');
+  const blocked = 'Ana est bloqué(e) parce que ses propos sont limités.';
+  await ben.waitForFunction(() => document.querySelectorAll('#chat-log .msg.blocked').length === 2, null, { timeout: 12000 });
+  assert.deepEqual(await chatTexts(ben), ['Vincent: Coucou Ana', `Ana: ${blocked}`, blocked]);
+  assert.equal(await ben.$eval('#chat-log .msg.blocked .msg-scream', (n) => n.textContent), '😱');
+  assert.equal(await ben.$eval('#chat-log .msg.blocked .msg-bubble', (n) => getComputedStyle(n).backgroundColor), 'rgb(214, 40, 57)');
+  assert.ok(!(await ben.textContent('#chat-log')).includes('Trop bien'), 'le message d’origine ne circule plus');
+  await say(ana, 'Pas juste !');
+  await chatCount(ben, 4);
+  assert.equal((await chatTexts(ben))[3], blocked);
+  await ana.waitForFunction(() => document.querySelectorAll('#chat-log .msg.blocked').length === 3, null, { timeout: 12000 });
+  // on la débloque : ses vrais messages reviennent
+  await admin.click('#roster li:has-text("Ana") .mute');
+  await ben.waitForFunction(() => !document.querySelector('#chat-log .msg.blocked'), null, { timeout: 12000 });
+  assert.deepEqual((await chatTexts(ben)).slice(1), ['Ana: Coucou !', 'Trop bien 🎁', 'Pas juste !']);
+
+  // appui long de l'organisateur sur le prénom d'Ana dans le chat : liste noire… puis on l'en sort
+  const longPress = async () => {
+    const who = admin.locator('#chat-log .msg-who', { hasText: 'Ana' }).first();
+    await who.scrollIntoViewIfNeeded();
+    const box = await who.boundingBox();
+    await admin.mouse.move(box.x + 5, box.y + box.height / 2);
+    await admin.mouse.down();
+    await admin.waitForSelector('.modal', { timeout: 3000 });
+    await admin.mouse.up();
+  };
+  await longPress();
+  assert.match(await admin.textContent('.modal'), /Tous les messages de Ana/);
+  await confirmModal(admin);
+  await ben.waitForFunction(() => document.querySelectorAll('#chat-log .msg.blocked').length === 3, null, { timeout: 12000 });
+  await admin.waitForSelector('#roster .mute.on');
+  await longPress();
+  assert.match(await admin.textContent('.modal'), /Sortir de la liste noire/);
+  await confirmModal(admin);
+  await ben.waitForFunction(() => !document.querySelector('#chat-log .msg.blocked'), null, { timeout: 12000 });
+  // les participants n'ont pas ce pouvoir
+  const anaName = ben.locator('#chat-log .msg-who', { hasText: 'Ana' }).first();
+  await anaName.scrollIntoViewIfNeeded();
+  const box = await anaName.boundingBox();
+  await ben.mouse.move(box.x + 5, box.y + box.height / 2);
+  await ben.mouse.down();
+  await ben.waitForTimeout(900);
+  await ben.mouse.up();
+  assert.equal(await ben.isVisible('.modal'), false);
 
   // vider le chat (sans toucher au tirage)
   await admin.click('#chat-clear-btn');

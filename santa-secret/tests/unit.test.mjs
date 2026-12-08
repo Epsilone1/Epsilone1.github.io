@@ -434,7 +434,7 @@ test('chat : liste noire, tous les messages de la personne sont remplacés avant
   ];
   const win = chatWindow(entries, new Set(['pid000001']));
   assert.deepEqual(win[0], { id: 'msg000001', at: 1, pid: 'pid000001', name: 'Léa', text: blockedText('Léa'), blocked: true });
-  assert.equal(blockedText('Léa'), 'Léa est bloqué(e) parce que ses propos sont limités.');
+  assert.equal(blockedText('Léa'), "Léa est bloqué parce qu'il dit des trucs limite.");
   assert.ok(!JSON.stringify(win).includes('secret'));
   assert.deepEqual(win.slice(1), entries.slice(1));
   const parsed = parseChat({ v: PROTOCOL, t: 'chat', host: 'host00001', sid: 'sid000001', rev: 1, msgs: win });

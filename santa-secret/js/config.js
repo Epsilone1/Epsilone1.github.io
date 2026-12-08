@@ -1,8 +1,8 @@
 // Santa Secret — réglages.
-import { sanitizeRoom, DEFAULT_ROOM } from './core.js?v=20261208-1701';
+import { sanitizeRoom, DEFAULT_ROOM } from './core.js?v=20261208-1840';
 
 /** Version du site (mise à jour par tools/version.mjs) : elle figure dans l'adresse de chaque fichier. */
-export const VERSION = '20261208-1701';
+export const VERSION = '20261208-1840';
 
 /** Espace de noms : change-le si tu réutilises ce site ailleurs, pour ne pas partager les salons. */
 export const NAMESPACE = 'epsilone1.github.io/santa-secret';

@@ -974,7 +974,7 @@ test('chat : l’organisateur inscrit écrit avec son prénom ; rien ne se perd 
 
   // liste noire (pour rire) : TOUS les messages d'Ana, même déjà écrits, sont remplacés chez tout le monde
   await admin.click('#roster li:has-text("Ana") .mute');
-  const blocked = 'Ana est bloqué(e) parce que ses propos sont limités.';
+  const blocked = "Ana est bloqué parce qu'il dit des trucs limite.";
   await ben.waitForFunction(() => document.querySelectorAll('#chat-log .msg.blocked').length === 2, null, { timeout: 12000 });
   assert.deepEqual(await chatTexts(ben), ['Vincent: Coucou Ana', `Ana: ${blocked}`, blocked]);
   assert.equal(await ben.$eval('#chat-log .msg.blocked .msg-scream', (n) => n.textContent), '😱');

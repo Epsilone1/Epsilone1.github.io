@@ -5,9 +5,9 @@
 // monde (sujet c, conservé par les relais pour ceux qui arrivent). « Tout réinitialiser » l'efface.
 // Sur la page de l'organisateur, il écrit avec son prénom s'il est inscrit, sinon en tant
 // qu'« organisateur », et il peut supprimer un message.
-import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261208-1701';
-import { GIF_PACK, gifInfo } from './gifs.js?v=20261208-1701';
-import { el, toast, confirmDialog } from './ui.js?v=20261208-1701';
+import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261208-1840';
+import { GIF_PACK, gifInfo } from './gifs.js?v=20261208-1840';
+import { el, toast, confirmDialog } from './ui.js?v=20261208-1840';
 
 const TEMPLATE = `
   <section class="card chat" id="chat" hidden aria-labelledby="chat-title">
@@ -492,7 +492,7 @@ export function mountChat(app, root) {
     } catch { /* pas de vibreur */ }
     const ok = await confirmDialog(blocked
       ? { title: 'Sortir de la liste noire ?', text: `${name} retrouve la parole : ses vrais messages réapparaissent pour tout le monde.`, ok: 'Débloquer' }
-      : { title: 'Liste noire 😱', text: `Tous les messages de ${name}, même ceux déjà écrits, seront remplacés pour tout le monde par « ${name} est bloqué(e) parce que ses propos sont limités. »`, ok: 'Bloquer 😱', danger: true });
+      : { title: 'Liste noire 😱', text: `Tous les messages de ${name}, même ceux déjà écrits, seront remplacés pour tout le monde par « ${name} est bloqué parce qu'il dit des trucs limite. »`, ok: 'Bloquer 😱', danger: true });
     if (ok && canModerate() && organiser.block) organiser.block(pid);
   }
 

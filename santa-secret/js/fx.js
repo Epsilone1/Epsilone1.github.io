@@ -305,8 +305,12 @@ export const sound = {
   },
 };
 
-/** Installe le décor commun aux deux pages. */
+let decorMounted = false;
+
+/** Installe le décor commun aux deux pages (une seule fois). */
 export function mountDecor() {
+  if (decorMounted) return;
+  decorMounted = true;
   try {
     startSnow(document.getElementById('snow'));
     mountGarland(document.querySelector('.garland'));

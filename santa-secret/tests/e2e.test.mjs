@@ -12,6 +12,7 @@ import { startStatic } from './static-server.mjs';
 import { startBroker } from './dev-broker.mjs';
 import { deriveRoom, seal, unseal, newIdentity } from '../js/core.js';
 import { NAMESPACE } from '../js/config.js';
+import { makeLock } from '../js/auth.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -22,8 +23,12 @@ let web;
 let brokers = [];
 const openContexts = new Set();
 let salonCounter = 0;
+// Le vrai mot de passe n'est écrit nulle part : en local, les tests fournissent leur propre verrou.
+const TEST_PASSWORD = 'lutin-de-test';
+let testLock;
 
 before(async () => {
+  testLock = await makeLock(TEST_PASSWORD, 2000);
   browser = await chromium.launch();
   web = await startStatic(repoRoot);
   brokers = [await startBroker(), await startBroker()];
@@ -50,6 +55,9 @@ function world({ relais = brokers, salon = `t${++salonCounter}-${Date.now().toSt
       acceptDownloads: true,
     });
     openContexts.add(ctx);
+    await ctx.addInitScript((lock) => {
+      window.__ssTestLock = lock;
+    }, testLock);
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(`[${label}] ${e.message}`));
     page.on('console', (m) => {
@@ -73,10 +81,12 @@ function world({ relais = brokers, salon = `t${++salonCounter}-${Date.now().toSt
     newPage,
     async admin(options) {
       const page = await newPage(`${base}admin/${query}`, 'admin', options);
+      await unlock(page);
       return page;
     },
     async activeAdmin(options) {
       const page = await newPage(`${base}admin/${query}`, 'admin', options);
+      await unlock(page);
       await page.waitForSelector('#a-main:not([hidden])', { timeout: 15000 });
       return page;
     },
@@ -90,6 +100,30 @@ function world({ relais = brokers, salon = `t${++salonCounter}-${Date.now().toSt
     },
   };
 }
+
+/** Page organisateur : entre le mot de passe si la page le demande (sinon, il est déjà retenu). */
+async function unlock(page) {
+  await page.waitForSelector('#gate:not([hidden]), #host-root .view:not([hidden])', { timeout: 15000 });
+  if (await page.isVisible('#gate')) {
+    await page.fill('#gate-input', TEST_PASSWORD);
+    await page.click('#gate-btn');
+    await page.waitForSelector('#host-root .view:not([hidden])', { timeout: 15000 });
+  }
+}
+
+/** Écrit un message dans le chat. */
+async function say(page, text) {
+  await page.fill('#chat-input', text);
+  await page.click('#chat-send');
+}
+
+/** Textes des messages du chat (sans l'heure). */
+const chatTexts = (page) => page.$$eval('#chat-log .msg', (nodes) => nodes.map((n) => {
+  const who = n.querySelector('.msg-who');
+  const text = n.querySelector('.msg-text');
+  return `${who ? `${who.textContent}: ` : ''}${text ? text.textContent : ''}${n.querySelector('.msg-gif, .msg-gif-missing') ? '[GIF]' : ''}`;
+}));
+const chatCount = (page, n) => page.waitForFunction((count) => document.querySelectorAll('#chat-log .msg:not(.pending)').length === count, n, { timeout: 12000 });
 
 async function join(page, name) {
   await page.waitForSelector('#v-join:not([hidden])', { timeout: 10000 });
@@ -243,7 +277,7 @@ test('tout réinitialiser avant le tirage : chacun revient au formulaire, préno
   await rosterCount(admin, 2);
   await registered(a);
   await admin.click('#reset-btn');
-  assert.match(await admin.textContent('.modal'), /liste des participants est vidée/);
+  assert.match(await admin.textContent('.modal'), /liste des participants et le chat sont vidés/);
   await confirmModal(admin);
   for (const page of [a, b]) await visible(page, '#v-join');
   assert.match(await a.textContent('#join-notice'), /remis le tirage à zéro/);
@@ -768,5 +802,193 @@ test('secret : sur les relais, aucun prénom en clair, et les tirages ne sont li
   }
   assert.ok(results.length >= 3);
   assert.equal(new Set(results.map((r) => r.box.length)).size, 1, 'tous les tirages chiffrés font la même taille');
+  w.assertNoErrors();
+});
+
+/* ------------------------------------------------------------------ */
+/* Mot de passe de l'atelier                                          */
+/* ------------------------------------------------------------------ */
+
+test('mot de passe : /admin verrouillé, mauvais mot de passe refusé, bon mot de passe retenu, verrouillage', async () => {
+  const w = world();
+  const page = await w.newPage(w.adminUrl, 'admin');
+  await visible(page, '#gate');
+  // rien de l'atelier (ni du tirage) n'est chargé avant le mot de passe
+  assert.equal(await page.$$eval('#host-root *, #guest-root *', (nodes) => nodes.length), 0);
+  await page.fill('#gate-input', 'pas le bon');
+  await page.click('#gate-btn');
+  await page.waitForFunction(() => /incorrect/.test(document.querySelector('#gate-error').textContent), null, { timeout: 12000 });
+  assert.equal(await page.isVisible('#gate'), true);
+  // le mot de passe n'est jamais gardé : seule une clé qui en est dérivée l'est
+  await page.fill('#gate-input', `  ${TEST_PASSWORD} `);
+  await page.click('#gate-btn');
+  await visible(page, '#a-main', 15000);
+  const stored = await page.evaluate(() => JSON.stringify(Object.entries(localStorage)));
+  assert.ok(!stored.includes(TEST_PASSWORD), 'le mot de passe ne doit pas être stocké');
+  // retenu sur cet appareil
+  await page.reload();
+  await visible(page, '#a-main', 15000);
+  assert.equal(await page.isVisible('#gate'), false);
+  // une clé trafiquée ne suffit pas
+  await page.evaluate(() => localStorage.setItem('santa-secret:v1:atelier', JSON.stringify({ key: 'A'.repeat(43) })));
+  await page.reload();
+  await visible(page, '#gate');
+  await page.fill('#gate-input', TEST_PASSWORD);
+  await page.click('#gate-btn');
+  await visible(page, '#a-main', 15000);
+  // verrouiller l'atelier sur cet appareil
+  await page.click('#lock-btn');
+  await visible(page, '#gate');
+  // la page des participants, elle, reste ouverte à tous
+  const guest = await w.guest();
+  await visible(guest, '#v-join');
+  w.assertNoErrors();
+});
+
+/* ------------------------------------------------------------------ */
+/* Chat                                                               */
+/* ------------------------------------------------------------------ */
+
+test('chat : réservé aux inscrits, en direct, historique pour les retardataires, modération, vidé par la réinitialisation', async () => {
+  const w = world();
+  const admin = await w.activeAdmin();
+  // l'organisateur, même sans être inscrit, a le chat (il y écrit en tant qu'« organisateur »)
+  await visible(admin, '#chat');
+  const camille = await w.guest();
+  await visible(camille, '#v-join');
+  assert.equal(await camille.isVisible('#chat'), false, 'pas de chat avant d’avoir validé son prénom');
+  await join(camille, 'Camille');
+  await registered(camille);
+  await visible(camille, '#chat');
+  await visible(camille, '.chat-empty');
+
+  await say(camille, 'Salut tout le monde 🎄');
+  await chatCount(admin, 1);
+  assert.deepEqual(await chatTexts(admin), ['Camille: Salut tout le monde 🎄']);
+  await chatCount(camille, 1);
+  assert.deepEqual(await chatTexts(camille), ['Salut tout le monde 🎄'], 'mon message, sans mon nom');
+
+  await say(admin, 'Bienvenue au tirage !');
+  await chatCount(camille, 2);
+  assert.match((await chatTexts(camille))[1], /organisateur: Bienvenue au tirage !/);
+
+  // un retardataire retrouve l'historique dès qu'il est inscrit
+  const theo = await w.guest('Théo');
+  await registered(theo);
+  await chatCount(theo, 2);
+
+  // un message piégé reste du texte
+  await say(theo, '<img src=x onerror="window.__pwned=1">');
+  await chatCount(camille, 3);
+  assert.match((await chatTexts(camille))[2], /^Théo: <img src=x onerror=/);
+  assert.equal(await camille.evaluate(() => window.__pwned), undefined);
+  assert.equal(await admin.evaluate(() => window.__pwned), undefined);
+
+  // GIF de la collection du site
+  await theo.click('#chat-gif-btn');
+  await visible(theo, '#chat-gifs');
+  await theo.click('.chat-gif-pick >> nth=0');
+  await chatCount(camille, 4);
+  await camille.waitForFunction(() => {
+    const img = document.querySelector('#chat-log .msg:last-child img.msg-gif');
+    return !!img && /\/santa-secret\/gifs\/[a-z0-9-]+\.gif$/.test(img.src) && img.complete && img.naturalWidth > 0;
+  }, null, { timeout: 12000 });
+  assert.equal(await theo.isVisible('#chat-gifs'), false, 'le panneau se referme après l’envoi');
+
+  // lien Giphy collé : converti en adresse d'image (les images Giphy sont simulées ici)
+  for (const page of [admin, camille, theo]) {
+    await page.route('https://media.giphy.com/**', (route) => route.fulfill({ path: path.join(repoRoot, 'santa-secret/gifs/sapin.gif'), contentType: 'image/gif' }));
+  }
+  await camille.click('#chat-gif-btn');
+  await camille.fill('#chat-gif-input', 'https://evil.example/x.gif');
+  await camille.click('#chat-gif-form button[type="submit"]');
+  await visible(camille, '#chat-gif-error');
+  await camille.fill('#chat-gif-input', 'https://giphy.com/gifs/christmas-santa-AbCd1234Ef');
+  await camille.click('#chat-gif-form button[type="submit"]');
+  await chatCount(theo, 5);
+  assert.equal(await theo.getAttribute('#chat-log .msg:last-child img.msg-gif', 'src'), 'https://media.giphy.com/media/AbCd1234Ef/giphy.gif');
+
+  // l'organisateur supprime le message piégé : il disparaît chez tout le monde
+  await admin.click('#chat-log .msg:nth-child(3) .msg-del');
+  await chatCount(camille, 4);
+  assert.ok(!(await chatTexts(camille)).some((t) => t.includes('<img')));
+  assert.match(await admin.textContent('#chat-clear-btn'), /4 messages/);
+
+  // tout réinitialiser vide aussi le chat
+  await admin.click('#reset-btn');
+  await confirmModal(admin);
+  await visible(camille, '#v-join');
+  assert.equal(await camille.isVisible('#chat'), false);
+  await camille.click('#join-btn');
+  await registered(camille);
+  await visible(camille, '#chat');
+  await visible(camille, '.chat-empty');
+  await visible(admin, '.chat-empty');
+  w.assertNoErrors();
+});
+
+test('chat : l’organisateur inscrit écrit avec son prénom ; rien ne se perd au rechargement ; « vider le chat »', async () => {
+  const w = world();
+  const admin = await w.activeAdmin();
+  await join(admin, 'Vincent');
+  await registered(admin);
+  const ana = await w.guest('Ana');
+  await registered(ana);
+  await say(admin, 'Coucou Ana');
+  await chatCount(ana, 1);
+  assert.deepEqual(await chatTexts(ana), ['Vincent: Coucou Ana']);
+  await say(ana, 'Coucou !');
+  await chatCount(admin, 2);
+
+  // rechargements : l'organisateur garde l'historique, le participant le retrouve
+  await admin.reload();
+  await visible(admin, '#a-main', 15000);
+  await chatCount(admin, 2);
+  await ana.reload();
+  await registered(ana);
+  await chatCount(ana, 2);
+  assert.deepEqual(await chatTexts(ana), ['Vincent: Coucou Ana', 'Coucou !']);
+
+  // le chat reste ouvert après le tirage
+  const ben = await w.guest('Ben');
+  await registered(ben);
+  await draw(admin);
+  await revealedName(ana);
+  await visible(ana, '#chat');
+  await say(ana, 'Trop bien 🎁');
+  await chatCount(ben, 3);
+
+  // vider le chat (sans toucher au tirage)
+  await admin.click('#chat-clear-btn');
+  await confirmModal(admin);
+  await visible(ana, '.chat-empty');
+  await visible(ben, '.chat-empty');
+  await visible(ana, '#result-shown');
+  w.assertNoErrors();
+});
+
+test('changer de prénom pendant que l’organisateur est absent : l’ancien prénom disparaît à son retour', async () => {
+  const w = world();
+  const admin = await w.activeAdmin();
+  const paul = await w.guest('Paul');
+  await registered(paul);
+  await rosterCount(admin, 1);
+  const ctx = admin.context();
+  await admin.close(); // l'organisateur ferme sa page
+
+  await paul.click('#leave-btn');
+  await visible(paul, '#v-join');
+  await paul.fill('#name-input', 'Pierre');
+  await paul.click('#join-btn');
+  await visible(paul, '#v-wait');
+
+  const back = await ctx.newPage();
+  await back.goto(w.adminUrl);
+  await visible(back, '#a-main', 15000);
+  await back.waitForFunction(() => {
+    const names = Array.from(document.querySelectorAll('#roster .nm'), (n) => n.textContent);
+    return names.length === 1 && names[0] === 'Pierre';
+  }, null, { timeout: 15000 });
+  await registered(paul);
   w.assertNoErrors();
 });

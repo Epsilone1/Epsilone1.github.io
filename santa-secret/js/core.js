@@ -348,6 +348,8 @@ export function parseState(msg) {
     hpub: msg.hpub,
     // change à chaque chargement de la page de l'organisateur : les participants se re-signalent
     inst: isId(msg.inst) ? msg.inst : null,
+    // version du chat : un participant en retard sait qu'il doit redemander l'historique
+    crev: isCount(msg.crev) ? msg.crev : null,
     players,
   };
 }
@@ -401,6 +403,138 @@ export function compareAuthority(a, b) {
   if (a.era !== b.era) return a.era - b.era;
   if (a.host !== b.host) return a.host < b.host ? 1 : -1;
   return (a.seq || 0) - (b.seq || 0);
+}
+
+/* ------------------------------------------------------------------ */
+/* Chat                                                               */
+/* ------------------------------------------------------------------ */
+// Les participants envoient leurs messages à l'organisateur, qui les range (c'est lui qui garde
+// l'historique, comme le reste) et republie les derniers pour tout le monde.
+
+export const MAX_CHAT_TEXT = 280; // caractères par message
+export const CHAT_KEEP = 200; // messages gardés par l'organisateur
+export const CHAT_WINDOW = 60; // messages republiés (les plus récents)
+const CHAT_WINDOW_BYTES = 15000; // le paquet republié doit rester sous MAX_WIRE_LENGTH une fois chiffré
+
+// Comme pour les prénoms, sans le « liant » U+200D, qui assemble les émojis composés (👨‍👩‍👧).
+const CHAT_CONTROLS = /\p{Cc}/gu;
+const CHAT_INVISIBLE = /(?:(?!‍)\p{Cf})|[\p{Cs}\p{Co}]/gu;
+
+/** Nettoie le texte d'un message : une seule ligne, sans caractères invisibles, MAX_CHAT_TEXT au plus. */
+export function cleanText(raw, max = MAX_CHAT_TEXT) {
+  if (typeof raw !== 'string') return '';
+  let s = raw.slice(0, max * 4 + 64);
+  try {
+    s = s.normalize('NFC');
+  } catch { /* chaîne mal formée : on continue avec ce qu'on a */ }
+  s = s.replace(CHAT_CONTROLS, ' ').replace(CHAT_INVISIBLE, '').replace(/\s+/gu, ' ').trim();
+  const chars = Array.from(s);
+  if (chars.length > max) s = chars.slice(0, max).join('').trim();
+  return s;
+}
+
+/* GIF : soit un GIF de la petite collection du site (« p:sapin »), soit l'adresse d'un GIF
+   hébergé par Giphy ou Tenor. Rien d'autre : une image venue de n'importe où permettrait à
+   son hébergeur de pister ceux qui lisent le chat. */
+
+const GIF_HOSTS = /^(?:media[0-9]?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)$/;
+const GIF_PATH = /^\/[A-Za-z0-9._~%/-]{1,200}\.(?:gif|webp)$/i;
+const PACK_GIF = /^p:[a-z0-9-]{1,32}$/;
+
+/** Référence de GIF reçue ou saisie -> forme canonique, ou null si elle n'est pas acceptée. */
+export function cleanGif(value) {
+  if (typeof value !== 'string' || value.length > 300) return null;
+  if (PACK_GIF.test(value)) return value;
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  if (!GIF_HOSTS.test(url.hostname) || !GIF_PATH.test(url.pathname) || url.pathname.includes('//')) return null;
+  return `https://${url.hostname}${url.pathname}`; // sans paramètres (souvent des traceurs)
+}
+
+/**
+ * Ce que colle un participant (lien de page Giphy, adresse d'image…) -> référence de GIF, ou null.
+ * Une page Giphy (giphy.com/gifs/joyeux-noel-AbC123) est convertie en adresse de l'image.
+ */
+export function gifFromInput(raw) {
+  if (typeof raw !== 'string') return null;
+  let text = raw.trim();
+  if (!text || text.length > 300) return null;
+  if (!/^[a-z]+:\/\//i.test(text)) text = `https://${text}`;
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^www\./, '');
+  if (host === 'giphy.com') {
+    const m = url.pathname.match(/^\/(?:gifs|stickers|embed)\/(?:[^/]*-)?([A-Za-z0-9]{5,40})\/?$/);
+    return m ? `https://media.giphy.com/media/${m[1]}/giphy.gif` : null;
+  }
+  if (url.protocol === 'http:') url.protocol = 'https:';
+  return cleanGif(url.href);
+}
+
+/** Message envoyé par un participant à l'organisateur. */
+export function parseSay(msg) {
+  if (!msg || msg.v !== PROTOCOL || msg.t !== 'say') return null;
+  if (!isId(msg.pid) || !isId(msg.host) || !isId(msg.sid) || !isId(msg.id)) return null;
+  const text = cleanText(msg.text);
+  const gif = msg.gif === undefined || msg.gif === null ? null : cleanGif(msg.gif);
+  if (msg.gif !== undefined && msg.gif !== null && !gif) return null;
+  if (!text && !gif) return null;
+  return { pid: msg.pid, host: msg.host, sid: msg.sid, id: msg.id, text, gif };
+}
+
+/** Une entrée de l'historique (telle que l'organisateur la garde et la republie), ou null. */
+export function cleanChatEntry(m) {
+  if (!m || typeof m !== 'object' || !isId(m.id) || !isCount(m.at)) return null;
+  const org = m.org === true;
+  const pid = org ? null : m.pid;
+  const name = org ? '' : cleanName(m.name);
+  if (!org && (!isId(pid) || !name)) return null;
+  const text = cleanText(m.text);
+  const gif = m.gif === undefined || m.gif === null ? null : cleanGif(m.gif);
+  if (!text && !gif) return null;
+  const entry = { id: m.id, at: m.at, text };
+  if (org) entry.org = true;
+  else Object.assign(entry, { pid, name });
+  if (gif) entry.gif = gif;
+  return entry;
+}
+
+/** Les derniers messages, autant qu'il en tient dans un paquet (du plus ancien au plus récent). */
+export function chatWindow(entries) {
+  const out = [];
+  let bytes = 0;
+  for (let i = entries.length - 1; i >= 0 && out.length < CHAT_WINDOW; i--) {
+    const size = encoder.encode(JSON.stringify(entries[i])).length + 1;
+    if (bytes + size > CHAT_WINDOW_BYTES) break;
+    bytes += size;
+    out.push(entries[i]);
+  }
+  return out.reverse();
+}
+
+/** Historique du chat publié par l'organisateur. */
+export function parseChat(msg) {
+  if (!msg || msg.v !== PROTOCOL || msg.t !== 'chat') return null;
+  if (!isId(msg.host) || !isId(msg.sid) || !isCount(msg.rev)) return null;
+  if (!Array.isArray(msg.msgs) || msg.msgs.length > CHAT_WINDOW) return null;
+  const msgs = [];
+  const ids = new Set();
+  for (const raw of msg.msgs) {
+    const entry = cleanChatEntry(raw);
+    if (!entry || ids.has(entry.id)) continue; // une entrée abîmée n'empêche pas de lire les autres
+    ids.add(entry.id);
+    msgs.push(entry);
+  }
+  return { host: msg.host, sid: msg.sid, rev: msg.rev, msgs };
 }
 
 /* ------------------------------------------------------------------ */

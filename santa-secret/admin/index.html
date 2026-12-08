@@ -17,6 +17,9 @@
 <link rel="modulepreload" href="../js/ui.js">
 <link rel="modulepreload" href="../js/guest.js">
 <link rel="modulepreload" href="../js/host.js">
+<link rel="modulepreload" href="../js/chat.js">
+<link rel="modulepreload" href="../js/gifs.js">
+<link rel="modulepreload" href="../js/auth.js">
 <link rel="modulepreload" href="../lib/qrcode.mjs">
 </head>
 <body>
@@ -53,10 +56,25 @@
     <p class="tagline">Le tirage au sort magique de Noël</p>
   </header>
 
+  <section class="card gate" id="gate" hidden>
+    <div class="waiting-art" aria-hidden="true"><span>🔐</span></div>
+    <h2>L'atelier du Père Noël</h2>
+    <p class="center">Cette page est réservée à l'organisateur du tirage. Entre le mot de passe.</p>
+    <form id="gate-form" class="stack" novalidate>
+      <label class="field-label center" for="gate-input">Mot de passe</label>
+      <input type="password" id="gate-input" name="mot-de-passe" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-describedby="gate-error">
+      <p class="field-error" id="gate-error" role="alert" hidden></p>
+      <button type="submit" class="btn" id="gate-btn">Entrer dans l'atelier 🔑</button>
+    </form>
+    <p class="center muted small" style="margin-top:14px">Tu veux juste participer ? <a href="../">Va sur la page du tirage</a>.</p>
+  </section>
+
   <div id="guest-root"></div>
+  <div id="chat-root"></div>
 
   <h2 class="section-title" id="host-heading" hidden><span aria-hidden="true">🛠️</span> Atelier de l'organisateur</h2>
   <div id="host-root"></div>
+  <p class="center" id="lock-line" hidden><button type="button" class="linklike on-night" id="lock-btn">🔒 Verrouiller l'atelier sur cet appareil</button></p>
 
   <section class="card" id="loading">
     <h2>On prépare le traîneau<span class="dots" aria-hidden="true"></span></h2>
@@ -86,7 +104,7 @@
   (function () {
     function show(id) {
       if (window.__ssBooted) return;
-      var ids = ['loading', 'load-error', 'unsupported'];
+      var ids = ['loading', 'load-error', 'unsupported', 'gate'];
       for (var i = 0; i < ids.length; i++) {
         var node = document.getElementById(ids[i]);
         if (node) node.hidden = ids[i] !== id;

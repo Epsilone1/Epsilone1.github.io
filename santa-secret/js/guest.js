@@ -123,11 +123,17 @@ const NOTICES = {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function mountGuest(app, root, { embedded = false } = {}) {
+// Désinscriptions (« corriger mon prénom ») pas encore prises en compte par l'organisateur.
+const LEAVE_KEEP_MS = 6 * 3600 * 1000; // on insiste au plus 6 heures
+const LEAVE_SETTLED_MS = 2 * 60 * 1000; // l'organisateur, en ligne, ne la liste plus depuis 2 min : c'est bon
+const LEAVE_EVERY_MS = 30000; // renvoi tant que ce n'est pas réglé (plus souvent s'il apparaît encore)
+
+export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
   const { cfg, store, net, send, topic } = app;
   const T = cfg.timing;
   const KEY = `santa-secret:v1:${cfg.room}:moi`;
   const NAME_KEY = 'santa-secret:v1:prenom';
+  const LEAVE_KEY = `santa-secret:v1:${cfg.room}:partis`;
 
   root.innerHTML = VIEWS; // gabarit statique : aucune donnée saisie ne passe par ici
   const $ = (selector) => root.querySelector(selector);
@@ -151,6 +157,7 @@ export function mountGuest(app, root, { embedded = false } = {}) {
   let voidTimer = 0;
   let announceTimer = 0;
   let downSince = Date.now(); // depuis quand aucun relais ne répond
+  let lastLeaveAt = 0;
 
   /* ---------------- stockage ---------------- */
 
@@ -182,6 +189,61 @@ export function mountGuest(app, root, { embedded = false } = {}) {
 
   function myTopics(pid) {
     return [topic(`d/${pid}`), topic(`r/${pid}`)];
+  }
+
+  /* Une désinscription envoyée une seule fois se perd si l'organisateur (ou moi) est hors ligne à
+     ce moment-là : l'ancien prénom resterait alors dans la liste, et serait tiré au sort. On la garde
+     donc de côté et on la renvoie (avec l'effacement de ma fiche conservée par les relais) jusqu'à
+     ce que l'organisateur, en ligne, ne liste plus ce participant. */
+
+  function loadLeaves() {
+    const raw = store.get(LEAVE_KEY);
+    const list = raw && Array.isArray(raw.list) ? raw.list : [];
+    return list.filter((x) => x && isId(x.pid) && Number.isSafeInteger(x.at) && Number.isSafeInteger(x.clearAt)).slice(-10);
+  }
+
+  function saveLeaves(list) {
+    if (list.length) store.set(LEAVE_KEY, { list });
+    else store.remove(LEAVE_KEY);
+  }
+
+  function rememberLeave(pid) {
+    const list = loadLeaves().filter((x) => x.pid !== pid);
+    list.push({ pid, at: Date.now(), clearAt: 0 });
+    saveLeaves(list);
+  }
+
+  function sendLeave(pid, only = null) {
+    send(`p/${pid}`, { t: 'leave', pid }, { only });
+    send(`p/${pid}`, null, { retain: true, only }); // efface aussi ma fiche conservée par les relais
+  }
+
+  /** Renvoie les désinscriptions en attente ; `only` : à un seul relais (il vient de se connecter). */
+  function flushLeaves({ only = null, force = false } = {}) {
+    const list = loadLeaves();
+    if (!list.length || netUp === 0) return;
+    const now = Date.now();
+    const live = hostIsLive() && best;
+    const keep = [];
+    let resend = false;
+    for (const x of list) {
+      const listed = !!best && best.players.some((p) => p.id === x.pid);
+      if (now - x.at > LEAVE_KEEP_MS) continue;
+      if (listed && best.phase === 'drawn') continue; // trop tard : le tirage est fait
+      if (live && !listed) {
+        if (!x.clearAt) x.clearAt = now;
+        if (now - x.clearAt > LEAVE_SETTLED_MS) continue; // réglé
+      } else {
+        x.clearAt = 0;
+      }
+      keep.push(x);
+      if (listed) resend = true;
+    }
+    saveLeaves(keep);
+    if (!keep.length) return;
+    if (only === null && !force && now - lastLeaveAt < (resend ? T.pendingRetry : LEAVE_EVERY_MS)) return;
+    if (only === null) lastLeaveAt = now;
+    for (const x of keep) sendLeave(x.pid, only);
   }
 
   /* ---------------- état dérivé ---------------- */
@@ -418,10 +480,12 @@ export function mountGuest(app, root, { embedded = false } = {}) {
     saveMe();
     store.set(NAME_KEY, { name: old.name });
     net.unsubscribe(myTopics(old.pid));
-    (async () => {
-      if (leaving) await send(`p/${old.pid}`, { t: 'leave', pid: old.pid }, {});
-      await send(`p/${old.pid}`, null, { retain: true }); // efface ma fiche conservée par les relais
-    })();
+    if (leaving) {
+      rememberLeave(old.pid);
+      flushLeaves({ force: true });
+    } else {
+      send(`p/${old.pid}`, null, { retain: true }); // efface ma fiche conservée par les relais
+    }
     notice = text || (noticeKey ? NOTICES[noticeKey] || null : null);
     claimOffer = offerClaim;
     paint();
@@ -492,6 +556,7 @@ export function mountGuest(app, root, { embedded = false } = {}) {
   }
 
   function showStage() {
+    syncChat();
     showView('v-draw', root);
     try {
       root.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' });
@@ -759,8 +824,18 @@ export function mountGuest(app, root, { embedded = false } = {}) {
     keepAwake('participant', !!me && !hasCurrentResult() && hostIsLive());
   }
 
+  /** Le chat s'ouvre quand l'organisateur a validé mon prénom (et se ferme si je ne suis plus inscrit). */
+  function syncChat() {
+    if (!chat) return;
+    chat.setParticipant(me && me.bound && !isDetached()
+      ? { host: me.bound.host, sid: me.bound.sid, pid: me.pid, name: me.name }
+      : null);
+    chat.setHidden(animating);
+  }
+
   function paint() {
     syncAwake();
+    syncChat();
     if (animating) return;
     if (!me) paintJoin();
     else if (hasCurrentResult()) paintResult();
@@ -880,6 +955,7 @@ export function mountGuest(app, root, { embedded = false } = {}) {
       const every = !me.bound ? T.pendingRetry : waitingResult ? T.resultRetry : T.presence;
       if (Date.now() - lastPresenceAt >= every) publishPresence();
     }
+    flushLeaves();
     syncAwake();
     paintStatus();
   }, 1000);
@@ -906,6 +982,7 @@ export function mountGuest(app, root, { embedded = false } = {}) {
     onUp(index) {
       send('q', { t: 'hello' }, { only: index });
       if (me) publishPresence({ only: index });
+      flushLeaves({ only: index });
     },
   });
 }

@@ -1,6 +1,7 @@
 // Santa Secret — page des participants.
 import { createApp } from './app.js';
 import { mountGuest } from './guest.js';
+import { mountChat } from './chat.js';
 
 const root = document.getElementById('guest-root');
 
@@ -17,7 +18,8 @@ function settle(card) {
   try {
     const app = await createApp();
     if (app.supported) {
-      mountGuest(app, root);
+      const chat = mountChat(app, document.getElementById('chat-root'));
+      mountGuest(app, root, { chat });
       settle(null);
     } else {
       settle(app.reason === 'load' ? 'load-error' : 'unsupported');

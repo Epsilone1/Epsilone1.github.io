@@ -2,7 +2,8 @@
 // GitHub Pages ne stocke rien : toutes les données vivent dans le navigateur de l'organisateur.
 import {
   randomId, newIdentity, pairKey, sealResult, drawPairs, isValidDraw, nameKey, cleanName,
-  parseState, parseJoin, compareAuthority, formatExport, isId, isPublicKey, isValidName, MAX_PLAYERS,
+  parseState, parseJoin, parseSay, compareAuthority, formatExport, isId, isPublicKey, isValidName, MAX_PLAYERS,
+  cleanChatEntry, chatWindow, CHAT_KEEP,
 } from './core.js';
 import { inviteUrl } from './config.js';
 import { sound } from './fx.js';
@@ -76,7 +77,8 @@ const VIEWS = `
       </div>
 
       <hr class="divider">
-      <button type="button" class="btn danger-ghost" id="reset-btn">🗑️ Tout réinitialiser</button>
+      <button type="button" class="btn ghost" id="chat-clear-btn">🧹 Vider le chat</button>
+      <button type="button" class="btn danger-ghost" id="reset-btn" style="margin-top:12px">🗑️ Tout réinitialiser</button>
       <p class="center muted small" id="net-detail" style="margin:12px 0 0"></p>
     </section>
   </div>
@@ -86,8 +88,10 @@ const STALE_PRESENCE_MS = 7 * 24 * 3600 * 1000; // une fiche conservée plus vie
 const OLD_SESSION_MS = 36 * 3600 * 1000; // au-delà, on rappelle à l'organisateur de quand date son tirage
 const AWAKE_LOBBY_MS = 30 * 60 * 1000;
 const AWAKE_DRAWN_MS = 10 * 60 * 1000;
+const CHAT_BURST = 5; // messages au plus par participant…
+const CHAT_BURST_MS = 10000; // …sur cette durée (au-delà, ils attendent un peu : le participant insiste)
 
-export function mountHost(app, root) {
+export function mountHost(app, root, { chat = null } = {}) {
   const { cfg, store, net, send, topic } = app;
   const T = cfg.timing;
   const KEY = `santa-secret:v1:${cfg.room}:hote`;
@@ -124,6 +128,9 @@ export function mountHost(app, root) {
   const waitingJoins = new Map();
   const pairKeys = new Map(); // pid -> clé AES partagée
   const lastResend = new Map(); // pid -> horodatage du dernier renvoi de résultat
+  const chatRate = new Map(); // pid -> horodatages de ses derniers messages
+  let chatTimer = 0;
+  let lastChatAt = 0;
   let working = false;
 
   /* ---------------- stockage ---------------- */
@@ -167,6 +174,8 @@ export function mountHost(app, root) {
       drawnAt: Number.isSafeInteger(raw.drawnAt) ? raw.drawnAt : 0,
       exported: raw.exported === true && phase === 'drawn',
       touchedAt,
+      chat: Array.isArray(raw.chat) ? raw.chat.slice(-CHAT_KEEP).map(cleanChatEntry).filter(Boolean) : [],
+      chatRev: Number.isSafeInteger(raw.chatRev) && raw.chatRev >= 0 ? raw.chatRev : 0,
     };
   }
 
@@ -205,11 +214,14 @@ export function mountHost(app, root) {
       drawnAt: 0,
       exported: false,
       touchedAt: 0,
+      chat: [],
+      chatRev: 0,
     };
     oldSessionAt = 0;
     pairKeys.clear();
     claims.clear();
     lastResend.clear();
+    chatRate.clear();
     save();
   }
 
@@ -223,6 +235,7 @@ export function mountHost(app, root) {
     // une inscription entendue il y a un moment ne prouve plus que son auteur est en ligne
     for (const [join, retained, heardAt] of waiting) onJoin(join, retained || Date.now() - heardAt > 10000);
     publishState();
+    publishChat();
     if (H.phase === 'drawn') publishAllResults();
     paint();
   }
@@ -337,6 +350,7 @@ export function mountHost(app, root) {
       round: H.round,
       hpub: H.pub,
       inst: INST,
+      crev: H.chatRev,
       players: H.players.map((p) => ({ id: p.id, name: p.name })),
     };
   }
@@ -430,6 +444,103 @@ export function mountHost(app, root) {
     }
   }
 
+  /* ---------------- chat ---------------- */
+
+  function chatMessage() {
+    return { t: 'chat', host: H.hostId, sid: H.sid, rev: H.chatRev, msgs: chatWindow(H.chat) };
+  }
+
+  /** Republie les derniers messages (conservés par les relais pour ceux qui arrivent). */
+  function publishChat({ only = null } = {}) {
+    if (status !== 'active' || !H) return;
+    const msg = chatMessage();
+    if (only === null) {
+      lastChatAt = Date.now();
+      if (chat) chat.ingest(msg); // le chat de cette page n'attend pas l'écho des relais
+    }
+    send('c', msg, { retain: true, only });
+  }
+
+  /** Republie bientôt (regroupe les messages arrivés presque en même temps). */
+  function scheduleChat(delay = 80) {
+    if (chatTimer) return;
+    chatTimer = setTimeout(() => {
+      chatTimer = 0;
+      publishChat();
+    }, Math.max(0, delay));
+  }
+
+  /** Un participant redemande l'historique : au plus une fois par seconde. */
+  function requestChat() {
+    if (status !== 'active') return;
+    scheduleChat(1000 - (Date.now() - lastChatAt));
+  }
+
+  function addChat(entry) {
+    const clean = cleanChatEntry(entry);
+    if (!clean) return;
+    H.chat.push(clean);
+    if (H.chat.length > CHAT_KEEP) H.chat.splice(0, H.chat.length - CHAT_KEEP);
+    H.chatRev += 1;
+    save();
+    scheduleChat();
+    paintChatAdmin();
+  }
+
+  function onSay(say) {
+    if (status !== 'active' || !say || say.host !== H.hostId || say.sid !== H.sid) return;
+    const p = player(say.pid);
+    if (!p) return; // seuls les participants inscrits à ce tirage écrivent
+    const now = Date.now();
+    p.seen = now;
+    if (H.chat.some((m) => m.id === say.id)) {
+      requestChat(); // déjà rangé : son auteur n'a pas vu passer l'historique, on le renvoie
+      return;
+    }
+    const recent = (chatRate.get(p.id) || []).filter((t) => now - t < CHAT_BURST_MS);
+    if (recent.length >= CHAT_BURST) {
+      chatRate.set(p.id, recent);
+      return;
+    }
+    recent.push(now);
+    chatRate.set(p.id, recent);
+    addChat({ id: say.id, pid: p.id, name: p.name, text: say.text, gif: say.gif, at: now });
+  }
+
+  /** L'organisateur écrit sans être inscrit : il signe « l'organisateur ». */
+  function postAsOrganiser(text, gif) {
+    if (status !== 'active') return;
+    addChat({ id: randomId(12), org: true, text, gif, at: Date.now() });
+  }
+
+  function removeChat(id) {
+    if (status !== 'active') return;
+    const before = H.chat.length;
+    H.chat = H.chat.filter((m) => m.id !== id);
+    if (H.chat.length === before) return;
+    H.chatRev += 1;
+    save();
+    publishChat();
+    paintChatAdmin();
+  }
+
+  async function clearChat() {
+    if (status !== 'active' || !H.chat.length) return;
+    const ok = await confirmDialog({
+      title: 'Vider le chat ?',
+      text: 'Tous les messages sont effacés, pour tout le monde. La liste et le tirage ne changent pas.',
+      ok: 'Vider le chat',
+      danger: true,
+    });
+    if (!ok || status !== 'active') return;
+    H.chat = [];
+    H.chatRev += 1;
+    save();
+    publishChat();
+    paintChatAdmin();
+    toast('Chat vidé 🧹');
+  }
+
   /* ---------------- réseau : réception ---------------- */
 
   async function onMessage(path, msg, meta) {
@@ -444,6 +555,10 @@ export function mountHost(app, root) {
       });
     } else if (kind === 'q' && path.length === 1) {
       if (msg && (msg.t === 'hello' || msg.t === 'who')) requestState();
+      else if (msg && msg.t === 'sync') requestChat();
+    } else if (kind === 'm' && path.length === 2 && isId(id)) {
+      const say = parseSay(msg);
+      if (say && say.pid === id) onSay(say);
     } else if (kind === 'p' && path.length === 2 && isId(id)) {
       if (!msg) return; // fiche effacée
       if (msg.t === 'leave') {
@@ -653,8 +768,8 @@ export function mountHost(app, root) {
     const ok = await confirmDialog({
       title: 'Tout réinitialiser ?',
       text: H.phase === 'drawn'
-        ? 'Le tirage est effacé pour de bon : il ne pourra plus être récupéré ni exporté, et tout le monde devra se réinscrire. Pense à exporter le fichier avant si des cadeaux sont déjà achetés !'
-        : 'La liste des participants est vidée. Tout le monde devra se réinscrire.',
+        ? 'Le tirage est effacé pour de bon : il ne pourra plus être récupéré ni exporté, et tout le monde devra se réinscrire. Le chat est vidé aussi. Pense à exporter le fichier avant si des cadeaux sont déjà achetés !'
+        : 'La liste des participants et le chat sont vidés. Tout le monde devra se réinscrire.',
       ok: 'Tout effacer',
       danger: true,
     });
@@ -671,15 +786,20 @@ export function mountHost(app, root) {
     const old = H.players.map((p) => p.id).concat(Array.from(claims.keys()));
     clearRetained(old, { results: true, presence: true });
     for (const claim of claims.values()) nack(claim.pid, 'refused');
-    Object.assign(H, { sid: randomId(10), phase: 'lobby', round: 0, players: [], removed: [], pairs: [], drawnAt: 0, exported: false });
+    Object.assign(H, {
+      sid: randomId(10), phase: 'lobby', round: 0, players: [], removed: [], pairs: [], drawnAt: 0, exported: false,
+      chat: [], chatRev: H.chatRev + 1,
+    });
     if (identity) Object.assign(H, { pub: identity.pub, priv: identity.priv });
     pairKeys.clear();
     claims.clear();
     lastResend.clear();
+    chatRate.clear();
     oldSessionAt = 0;
     activityAt = Date.now();
     save();
     publishState();
+    publishChat();
     paint();
     toast('Tout est remis à zéro ✨');
   }
@@ -732,6 +852,17 @@ export function mountHost(app, root) {
       if (pair.to === oldId) pair.to = claim.pid;
     }
     Object.assign(target, { id: claim.pid, pub: claim.pub, got: null, seen: Date.now() });
+    let moved = false;
+    for (const m of H.chat) {
+      if (m.pid === oldId) {
+        m.pid = claim.pid; // ses messages restent les siens sur son nouvel appareil
+        moved = true;
+      }
+    }
+    if (moved) {
+      H.chatRev += 1;
+      scheduleChat();
+    }
     // d'autres demandes visaient peut-être la même place : elles ne valent plus
     for (const other of Array.from(claims.values())) {
       if (other.target === oldId) {
@@ -934,8 +1065,22 @@ export function mountHost(app, root) {
     $('#conflict-export').hidden = !(mine && H.phase === 'drawn');
   }
 
+  function paintChatAdmin() {
+    if (status !== 'active' || !H) return;
+    const n = H.chat.length;
+    const button = $('#chat-clear-btn');
+    button.disabled = n === 0;
+    button.textContent = n === 0 ? '🧹 Vider le chat (vide)' : n === 1 ? '🧹 Vider le chat (1 message)' : `🧹 Vider le chat (${n} messages)`;
+  }
+
+  function syncChat() {
+    if (!chat) return;
+    chat.setOrganiser(status === 'active' && H ? { host: H.hostId, sid: H.sid, post: postAsOrganiser, remove: removeChat } : null);
+  }
+
   function paint() {
     syncAwake();
+    syncChat();
     if (status === 'locked') {
       paintLocked();
     } else if (status === 'probing') {
@@ -949,6 +1094,7 @@ export function mountHost(app, root) {
       paintStatus();
       paintRoster();
       paintActions();
+      paintChatAdmin();
     }
   }
 
@@ -970,6 +1116,7 @@ export function mountHost(app, root) {
   $('#draw-btn').addEventListener('click', startDraw);
   $('#redraw-btn').addEventListener('click', redraw);
   $('#reset-btn').addEventListener('click', resetAll);
+  $('#chat-clear-btn').addEventListener('click', clearChat);
   $('#export-btn').addEventListener('click', exportTxt);
   $('#conflict-export').addEventListener('click', exportTxt);
   $('#conflict-retry').addEventListener('click', () => {
@@ -1022,7 +1169,7 @@ export function mountHost(app, root) {
     started = true;
     lockLost = false;
     H = load();
-    net.subscribe([topic('h'), topic('q'), topic('p/+')]);
+    net.subscribe([topic('h'), topic('q'), topic('p/+'), topic('m/+')]);
     startProbe();
   }
 
@@ -1034,6 +1181,8 @@ export function mountHost(app, root) {
     probeTimer = 0;
     clearTimeout(stateTimer);
     stateTimer = 0;
+    clearTimeout(chatTimer);
+    chatTimer = 0;
     paint();
     waitForLock();
   }
@@ -1137,6 +1286,7 @@ export function mountHost(app, root) {
       }
       if (status === 'active') {
         publishState({ only: index });
+        publishChat({ only: index });
         if (H.phase === 'drawn') publishAllResults({ only: index });
       }
     },

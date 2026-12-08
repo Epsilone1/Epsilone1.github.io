@@ -321,3 +321,83 @@ test('createStore : stockage réel, et repli en mémoire si le stockage est inte
   none.set('y', { b: 1 });
   assert.deepEqual(none.get('y'), { b: 1 });
 });
+
+/* ------------------------------------------------------------------ */
+/* Chat et mot de passe                                               */
+/* ------------------------------------------------------------------ */
+
+test('chat : texte nettoyé (une ligne, pas d’invisibles, émojis composés intacts, longueur bornée)', async () => {
+  const { cleanText, MAX_CHAT_TEXT } = await import('../js/core.js');
+  assert.equal(cleanText('  Salut\n\ttoi  '), 'Salut toi');
+  assert.equal(cleanText('a‮b​c'), 'abc', 'marques bidi et espaces invisibles retirés');
+  assert.equal(cleanText('👨‍👩‍👧'), '👨‍👩‍👧', 'le liant des émojis est gardé');
+  assert.equal(Array.from(cleanText('🎄'.repeat(500))).length, MAX_CHAT_TEXT);
+  assert.equal(cleanText(42), '');
+});
+
+test('chat : seuls les GIF de la collection, de Giphy ou de Tenor (https) sont acceptés', async () => {
+  const { cleanGif, gifFromInput } = await import('../js/core.js');
+  assert.equal(cleanGif('p:sapin'), 'p:sapin');
+  assert.equal(cleanGif('https://media.giphy.com/media/abc/giphy.gif?cid=x#y'), 'https://media.giphy.com/media/abc/giphy.gif');
+  assert.equal(cleanGif('https://media.tenor.com/AbC/noel.gif'), 'https://media.tenor.com/AbC/noel.gif');
+  for (const bad of [
+    'http://media.giphy.com/media/abc/giphy.gif',
+    'https://media.giphy.com.evil.com/a.gif',
+    'https://evil.com/a.gif',
+    'https://user:pw@media.giphy.com/a.gif',
+    'https://media.giphy.com:444/a.gif',
+    'https://media.giphy.com/media/abc/page.html',
+    'javascript:alert(1)//.gif',
+    'data:image/gif;base64,AAAA',
+    'p:../etc',
+    'P:sapin',
+    null,
+  ]) assert.equal(cleanGif(bad), null, String(bad));
+  assert.equal(gifFromInput('https://giphy.com/gifs/joyeux-noel-xT0xeJpnrWC4XWblEk'), 'https://media.giphy.com/media/xT0xeJpnrWC4XWblEk/giphy.gif');
+  assert.equal(gifFromInput('giphy.com/embed/xT0xeJpnrWC4XWblEk'), 'https://media.giphy.com/media/xT0xeJpnrWC4XWblEk/giphy.gif');
+  assert.equal(gifFromInput(' media1.giphy.com/media/v1.Y2lk/abc/giphy.gif '), 'https://media1.giphy.com/media/v1.Y2lk/abc/giphy.gif');
+  assert.equal(gifFromInput('https://tenor.com/view/noel-gif-123'), null);
+  assert.equal(gifFromInput(''), null);
+});
+
+test('chat : messages reçus validés champ par champ, historique borné en taille', async () => {
+  const { parseSay, parseChat, chatWindow, cleanChatEntry, PROTOCOL, CHAT_WINDOW, MAX_WIRE_LENGTH } = await import('../js/core.js');
+  const say = { v: PROTOCOL, t: 'say', pid: 'pid000001', host: 'host00001', sid: 'sid000001', id: 'msg000001', text: ' Coucou ' };
+  assert.deepEqual(parseSay(say), { pid: 'pid000001', host: 'host00001', sid: 'sid000001', id: 'msg000001', text: 'Coucou', gif: null });
+  assert.equal(parseSay({ ...say, text: '   ' }), null, 'message vide');
+  assert.equal(parseSay({ ...say, gif: 'https://evil.com/a.gif' }), null, 'GIF refusé');
+  assert.ok(parseSay({ ...say, text: undefined, gif: 'p:sapin' }), 'un GIF seul suffit');
+  assert.equal(parseSay({ ...say, pid: 'X' }), null);
+
+  const entry = { id: 'msg000001', pid: 'pid000001', name: 'Léa', text: 'Salut', at: 1 };
+  assert.deepEqual(cleanChatEntry(entry), entry);
+  assert.deepEqual(cleanChatEntry({ id: 'msg000002', org: true, pid: 'pid000001', name: 'Usurpateur', text: 'x', at: 2 }), { id: 'msg000002', at: 2, text: 'x', org: true });
+  assert.equal(cleanChatEntry({ ...entry, name: '' }), null);
+  const chat = parseChat({ v: PROTOCOL, t: 'chat', host: 'host00001', sid: 'sid000001', rev: 3, msgs: [entry, { id: 'bad' }, entry] });
+  assert.equal(chat.msgs.length, 1, 'entrées abîmées ou en double ignorées');
+  assert.equal(parseChat({ v: PROTOCOL, t: 'chat', host: 'host00001', sid: 'sid000001', rev: -1, msgs: [] }), null);
+
+  // historique plein de longs messages : le paquet republié tient toujours sur le réseau
+  const many = Array.from({ length: 200 }, (_, i) => ({ id: `msg${String(i).padStart(6, '0')}`, pid: 'pid000001', name: 'Léa', text: '🎄'.repeat(280), gif: 'https://media.giphy.com/media/abc/giphy.gif', at: i }));
+  const win = chatWindow(many);
+  assert.ok(win.length > 0 && win.length <= CHAT_WINDOW);
+  assert.equal(win[win.length - 1].id, many[199].id, 'les plus récents');
+  const sealedLength = Math.ceil((new TextEncoder().encode(JSON.stringify({ v: PROTOCOL, t: 'chat', host: 'host00001', sid: 'sid000001', rev: 1, msgs: win })).length + 28) / 3) * 4;
+  assert.ok(sealedLength < MAX_WIRE_LENGTH, `paquet trop gros : ${sealedLength}`);
+});
+
+test('mot de passe de l’atelier : verrou publié bien formé, mauvais mots de passe refusés, clé dérivée vérifiable', async () => {
+  const { ADMIN_LOCK, isLock, makeLock, unlockAdmin, isAdminKey, deriveAdminKey } = await import('../js/auth.js');
+  assert.ok(isLock(ADMIN_LOCK));
+  assert.ok(ADMIN_LOCK.iterations >= 600000, 'dérivation volontairement lente');
+  for (const guess of ['', ' ', 'admin', 'password', 'noel', 'santa']) {
+    assert.equal(await unlockAdmin(guess, ADMIN_LOCK), null, guess);
+  }
+  const lock = await makeLock('secret de test', 1000);
+  const key = await unlockAdmin(' secret de test ', lock);
+  assert.ok(key, 'espaces autour ignorés');
+  assert.ok(await isAdminKey(key, lock));
+  assert.equal(await unlockAdmin('Secret de test', lock), null, 'majuscules comprises');
+  assert.equal(await isAdminKey(await deriveAdminKey('autre', lock), lock), false);
+  assert.equal(await isAdminKey('A'.repeat(43), lock), false);
+});

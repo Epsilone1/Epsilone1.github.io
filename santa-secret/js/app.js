@@ -1,8 +1,8 @@
 // Santa Secret — démarrage commun aux deux pages : réglages, salon, transport, aiguillage des messages.
-import { PROTOCOL, isSupported, deriveRoom, seal, unseal, createStore } from './core.js?v=20261208-1701';
-import { resolveConfig } from './config.js?v=20261208-1701';
-import { createNet } from './net.js?v=20261208-1701';
-import { mountDecor } from './fx.js?v=20261208-1701';
+import { PROTOCOL, isSupported, deriveRoom, seal, unseal, createStore } from './core.js?v=20261208-1840';
+import { resolveConfig } from './config.js?v=20261208-1840';
+import { createNet } from './net.js?v=20261208-1840';
+import { mountDecor } from './fx.js?v=20261208-1840';
 
 const MAX_PENDING = 400; // messages en attente de traitement
 

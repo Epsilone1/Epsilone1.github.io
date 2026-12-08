@@ -1,15 +1,15 @@
 // Santa Secret — page de l'organisateur : protégée par un mot de passe ; il joue comme tout le
 // monde (en haut), discute dans le chat, et pilote le tirage (en dessous).
-import { createApp } from './app.js?v=20261208-1701';
-import { mountGuest } from './guest.js?v=20261208-1701';
-import { mountHost } from './host.js?v=20261208-1701';
-import { mountChat } from './chat.js?v=20261208-1701';
-import { resolveConfig } from './config.js?v=20261208-1701';
-import { createStore, isSupported } from './core.js?v=20261208-1701';
-import { mountDecor } from './fx.js?v=20261208-1701';
+import { createApp } from './app.js?v=20261208-1840';
+import { mountGuest } from './guest.js?v=20261208-1840';
+import { mountHost } from './host.js?v=20261208-1840';
+import { mountChat } from './chat.js?v=20261208-1840';
+import { resolveConfig } from './config.js?v=20261208-1840';
+import { createStore, isSupported } from './core.js?v=20261208-1840';
+import { mountDecor } from './fx.js?v=20261208-1840';
 import {
   ADMIN_LOCK, isLock, isAdminKey, unlockAdmin, rememberedAdminKey, rememberAdminKey, forgetAdminKey,
-} from './auth.js?v=20261208-1701';
+} from './auth.js?v=20261208-1840';
 
 const CARDS = ['loading', 'load-error', 'unsupported', 'gate'];
 

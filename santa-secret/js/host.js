@@ -4,11 +4,11 @@ import {
   randomId, newIdentity, pairKey, sealResult, drawPairs, isValidDraw, nameKey, cleanName,
   parseState, parseJoin, parseSay, compareAuthority, formatExport, isId, isPublicKey, isValidName, MAX_PLAYERS,
   cleanChatEntry, chatWindow, CHAT_KEEP, formatExportHtml,
-} from './core.js?v=20261208-1701';
-import { inviteUrl, VERSION } from './config.js?v=20261208-1701';
-import { sound } from './fx.js?v=20261208-1701';
-import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1701';
-import qrcode from '../lib/qrcode.mjs?v=20261208-1701';
+} from './core.js?v=20261208-1840';
+import { inviteUrl, VERSION } from './config.js?v=20261208-1840';
+import { sound } from './fx.js?v=20261208-1840';
+import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1840';
+import qrcode from '../lib/qrcode.mjs?v=20261208-1840';
 
 const VIEWS = `
   <section class="card view" id="a-boot">

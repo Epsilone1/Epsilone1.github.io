@@ -511,7 +511,7 @@ export function cleanChatEntry(m) {
 
 /** Ce qui remplace les messages d'un participant mis sur liste noire par l'organisateur (pour rire). */
 export function blockedText(name) {
-  return `${name} est bloqué(e) parce que ses propos sont limités.`;
+  return `${name} est bloqué parce qu'il dit des trucs limite.`;
 }
 
 /**

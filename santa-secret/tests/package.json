@@ -1,0 +1,18 @@
+{
+  "name": "santa-secret-tests",
+  "private": true,
+  "type": "module",
+  "description": "Tests du site Santa Secret (le site lui-même n'a aucune dépendance à installer).",
+  "scripts": {
+    "test": "node --test unit.test.mjs e2e.test.mjs",
+    "test:unit": "node --test unit.test.mjs",
+    "test:e2e": "node --test e2e.test.mjs",
+    "serve": "node static-server.mjs 8080",
+    "relais": "node dev-broker.mjs 9101 9102"
+  },
+  "devDependencies": {
+    "aedes": "^1.2.0",
+    "ws": "^8.23.1",
+    "mqtt": "^5.17.0"
+  }
+}

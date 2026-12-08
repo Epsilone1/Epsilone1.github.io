@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Santa Secret 🎅 — Organisation</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0e2246">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%85%3C/text%3E%3C/svg%3E">
+<link rel="preload" href="../fonts/mountains-of-christmas-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../css/style.css">
+<link rel="modulepreload" href="../js/app.js">
+<link rel="modulepreload" href="../js/core.js">
+<link rel="modulepreload" href="../js/config.js">
+<link rel="modulepreload" href="../js/net.js">
+<link rel="modulepreload" href="../js/fx.js">
+<link rel="modulepreload" href="../js/ui.js">
+<link rel="modulepreload" href="../js/guest.js">
+<link rel="modulepreload" href="../js/host.js">
+<link rel="modulepreload" href="../lib/qrcode.mjs">
+</head>
+<body>
+
+<div class="sky" aria-hidden="true">
+  <div class="moon"></div>
+  <svg class="hills" viewBox="0 0 1200 220" preserveAspectRatio="xMidYMax slice">
+    <path d="M0 118 Q300 34 600 108 T1200 86 V220 H0Z" fill="#b9d2f2" opacity=".5"/>
+    <g fill="#12553a">
+      <path transform="translate(410 118) scale(.75)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+      <path transform="translate(830 112) scale(.9)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+      <path transform="translate(180 120) scale(.8)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+      <path transform="translate(1040 118) scale(.7)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+    </g>
+    <path d="M0 162 Q250 92 520 152 T1000 142 T1200 152 V220 H0Z" fill="#f4f9ff"/>
+    <g fill="#176b47">
+      <path transform="translate(505 140) scale(1.05)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+      <path transform="translate(715 150) scale(1.25)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+      <path transform="translate(90 150) scale(1.1)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+      <path transform="translate(1130 150) scale(1.15)" d="M0-60 22-22H10L30 10H14L36 44H-36L-14 10H-30L-10-22H-22Z"/>
+    </g>
+    <path d="M0 196 Q300 168 600 192 T1200 186 V220 H0Z" fill="#fff"/>
+  </svg>
+  <canvas id="snow"></canvas>
+</div>
+<div class="garland" aria-hidden="true"></div>
+
+<noscript><div class="noscript">Cette page a besoin de JavaScript pour organiser le tirage 🎅</div></noscript>
+
+<main class="stage" id="app">
+  <header class="brand">
+    <div class="brand-emoji" aria-hidden="true">🎅</div>
+    <h1>Santa <span class="accent">Secret</span></h1>
+    <p class="tagline">Le tirage au sort magique de Noël</p>
+  </header>
+
+  <div id="guest-root"></div>
+
+  <h2 class="section-title" id="host-heading" hidden><span aria-hidden="true">🛠️</span> Atelier de l'organisateur</h2>
+  <div id="host-root"></div>
+
+  <section class="card" id="loading">
+    <h2>On prépare le traîneau<span class="dots" aria-hidden="true"></span></h2>
+    <p class="center muted">Encore une petite seconde.</p>
+  </section>
+
+  <section class="card" id="load-error" hidden>
+    <div class="waiting-art" aria-hidden="true"><span>🛷</span></div>
+    <h2>Le traîneau a calé…</h2>
+    <p class="center">La page n'a pas fini de se charger (réseau capricieux ?). Vérifie ta connexion, puis recharge.</p>
+    <div class="stack"><button type="button" class="btn" id="reload-btn">🔄 Recharger la page</button></div>
+  </section>
+
+  <section class="card" id="unsupported" hidden>
+    <div class="waiting-art" aria-hidden="true"><span>🦌</span></div>
+    <h2>Rudolph est perdu…</h2>
+    <p class="center">Ce navigateur ne permet pas d'organiser le tirage. Ouvre cette page dans Safari ou Chrome (à jour).</p>
+  </section>
+
+  <footer class="foot" id="foot"></footer>
+</main>
+
+<button type="button" class="sound-toggle" id="sound-toggle" aria-label="Couper le son">🔔</button>
+
+<script>
+  // Garde-fou : si le site n'a pas démarré (réseau capricieux, fichier manquant), on propose de recharger.
+  (function () {
+    function show(id) {
+      if (window.__ssBooted) return;
+      var ids = ['loading', 'load-error', 'unsupported'];
+      for (var i = 0; i < ids.length; i++) {
+        var node = document.getElementById(ids[i]);
+        if (node) node.hidden = ids[i] !== id;
+      }
+    }
+    window.__ssLoadFailed = function () { show('load-error'); };
+    window.__ssTooOld = function () { show('unsupported'); window.__ssBooted = true; };
+    setTimeout(window.__ssLoadFailed, 12000);
+    document.getElementById('reload-btn').addEventListener('click', function () { location.reload(); });
+  })();
+</script>
+<script nomodule>__ssTooOld();</script>
+<script defer src="../lib/mqtt.min.js" onerror="__ssLoadFailed()"></script>
+<script type="module" src="../js/page-admin.js" onerror="__ssLoadFailed()"></script>
+</body>
+</html>

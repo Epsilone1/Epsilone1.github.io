@@ -4,11 +4,11 @@ import {
   randomId, newIdentity, pairKey, sealResult, drawPairs, isValidDraw, nameKey, cleanName,
   parseState, parseJoin, parseSay, compareAuthority, formatExport, isId, isPublicKey, isValidName, MAX_PLAYERS,
   cleanChatEntry, chatWindow, CHAT_KEEP, formatExportHtml,
-} from './core.js?v=20261208-1509';
-import { inviteUrl, VERSION } from './config.js?v=20261208-1509';
-import { sound } from './fx.js?v=20261208-1509';
-import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1509';
-import qrcode from '../lib/qrcode.mjs?v=20261208-1509';
+} from './core.js?v=20261208-1535';
+import { inviteUrl, VERSION } from './config.js?v=20261208-1535';
+import { sound } from './fx.js?v=20261208-1535';
+import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1535';
+import qrcode from '../lib/qrcode.mjs?v=20261208-1535';
 
 const VIEWS = `
   <section class="card view" id="a-boot">
@@ -464,7 +464,7 @@ export function mountHost(app, root, { chat = null } = {}) {
   }
 
   /** Republie bientôt (regroupe les messages arrivés presque en même temps). */
-  function scheduleChat(delay = 80) {
+  function scheduleChat(delay = 30) {
     if (chatTimer) return;
     chatTimer = setTimeout(() => {
       chatTimer = 0;

@@ -947,8 +947,12 @@ test('chat : l’organisateur inscrit écrit avec son prénom ; rien ne se perd 
   await say(admin, 'Coucou Ana');
   await chatCount(ana, 1);
   assert.deepEqual(await chatTexts(ana), ['Vincent: Coucou Ana']);
+  // fluidité : un nouveau message s'ajoute sans recréer (ni réanimer) ceux déjà affichés
+  await admin.$eval('#chat-log .msg', (node) => { node.__kept = true; });
   await say(ana, 'Coucou !');
   await chatCount(admin, 2);
+  assert.equal(await admin.$eval('#chat-log .msg', (node) => node.__kept === true && !node.classList.contains('enter')), true);
+  await admin.waitForFunction(() => !document.querySelector('#chat-log .msg.enter'), null, { timeout: 5000 });
 
   // rechargements : l'organisateur garde l'historique, le participant le retrouve
   await admin.reload();

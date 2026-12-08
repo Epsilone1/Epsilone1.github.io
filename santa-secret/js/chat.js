@@ -5,9 +5,9 @@
 // monde (sujet c, conservé par les relais pour ceux qui arrivent). « Tout réinitialiser » l'efface.
 // Sur la page de l'organisateur, il écrit avec son prénom s'il est inscrit, sinon en tant
 // qu'« organisateur », et il peut supprimer un message.
-import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261208-1509';
-import { GIF_PACK, gifInfo } from './gifs.js?v=20261208-1509';
-import { el, toast } from './ui.js?v=20261208-1509';
+import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261208-1535';
+import { GIF_PACK, gifInfo } from './gifs.js?v=20261208-1535';
+import { el, toast } from './ui.js?v=20261208-1535';
 
 const TEMPLATE = `
   <section class="card chat" id="chat" hidden aria-labelledby="chat-title">
@@ -97,7 +97,12 @@ export function mountChat(app, root) {
       subscribed = true;
       net.subscribe([topic('c')]);
     }
-    if (log && !sameSession(log, s)) log = null;
+    if (log && !sameSession(log, s)) {
+      log = null;
+      views.clear();
+      logNode.replaceChildren();
+      painted = false;
+    }
     if (s && !log) log = windows.get(sessionKey(s)) || null;
     outbox = outbox.filter((o) => sameSession(o, s) && !!participant && o.pid === participant.pid);
     if (!s) {
@@ -205,7 +210,8 @@ export function mountChat(app, root) {
       attrs: info.w ? { width: String(info.w), height: String(info.h) } : {},
     });
     img.addEventListener('load', () => {
-      if (stick) scrollToEnd();
+      img.classList.add('loaded');
+      if (stick) scrollToEnd(true);
     });
     img.addEventListener('error', () => {
       img.replaceWith(el('span', { class: 'msg-gif-missing', text: '🎞️ GIF indisponible' }));
@@ -214,21 +220,18 @@ export function mountChat(app, root) {
     return img;
   }
 
-  function messageNode(m, { mine, pending, failed, showName }) {
-    const classes = ['msg'];
-    if (mine) classes.push('mine');
-    if (m.org) classes.push('org');
-    if (pending) classes.push('pending');
-    if (failed) classes.push('failed');
-    const meta = el('div', { class: 'msg-meta' }, el('span', { text: timeOf(m.at) }));
+  /** Ligne sous la bulle : heure, état d'envoi, suppression (organisateur). */
+  function fillMeta(meta, m, { pending, failed, moderate }) {
+    const parts = [el('span', { text: timeOf(m.at) })];
     if (failed) {
-      meta.appendChild(el('span', { class: 'msg-state', text: ' · ⚠️ non envoyé · ' }));
-      meta.appendChild(el('button', { type: 'button', class: 'linklike msg-retry', text: 'Réessayer', onclick: () => retry(m.id) }));
+      parts.push(el('span', { class: 'msg-state', text: ' · ⚠️ non envoyé · ' }));
+      parts.push(el('button', { type: 'button', class: 'linklike msg-retry', text: 'Réessayer', onclick: () => retry(m.id) }));
     } else if (pending) {
-      meta.appendChild(el('span', { class: 'msg-state', text: ' · envoi…' }));
+      // n'apparaît que si l'envoi traîne : un message parti normalement ne clignote pas
+      parts.push(el('span', { class: 'msg-state sending', text: ' · envoi…' }));
     }
-    if (!pending && canModerate()) {
-      meta.appendChild(el('button', {
+    if (!pending && !failed && moderate) {
+      parts.push(el('button', {
         type: 'button',
         class: 'msg-del',
         text: '✕',
@@ -239,23 +242,55 @@ export function mountChat(app, root) {
         },
       }));
     }
-    let who = null;
-    if (showName) {
-      who = m.org
-        ? el('div', { class: 'msg-who', text: '🎅 L\'organisateur' })
-        : el('div', { class: 'msg-who', text: m.name, style: { color: colorFor(m.pid) } });
-    }
-    return el(
-      'div',
-      { class: classes.join(' '), dataset: { id: m.id } },
-      who,
-      el('div', { class: 'msg-bubble' }, m.text ? el('p', { class: 'msg-text', text: m.text }) : null, m.gif ? gifNode(m.gif) : null),
-      meta,
-    );
+    meta.replaceChildren(...parts);
   }
 
-  const nodes = new Map(); // clé d'affichage -> nœud (on réutilise les nœuds : les GIF ne se rechargent pas)
+  function whoNode(m) {
+    return m.org
+      ? el('div', { class: 'msg-who', text: '🎅 L\'organisateur' })
+      : el('div', { class: 'msg-who', text: m.name, style: { color: colorFor(m.pid) } });
+  }
 
+  /**
+   * Un nœud par message, gardé tant que le message est affiché : quand il passe de « en cours
+   * d'envoi » à « envoyé », seuls sa classe et sa ligne d'état changent (pas de clignotement,
+   * le GIF ne se recharge pas, l'animation d'arrivée ne se rejoue pas).
+   */
+  const views = new Map(); // id -> { node, who, meta, state }
+  let painted = false; // l'historique déjà présent à l'ouverture apparaît sans animation
+
+  function viewFor(item, showName, moderate) {
+    const { m } = item;
+    let view = views.get(m.id);
+    if (!view) {
+      const meta = el('div', { class: 'msg-meta' });
+      const bubble = el('div', { class: 'msg-bubble' }, m.text ? el('p', { class: 'msg-text', text: m.text }) : null, m.gif ? gifNode(m.gif) : null);
+      const node = el('div', { dataset: { id: m.id } }, bubble, meta);
+      view = { node, who: null, meta, state: null };
+      views.set(m.id, view);
+      if (painted) {
+        node.classList.add('enter');
+        node.addEventListener('animationend', () => node.classList.remove('enter'), { once: true });
+      }
+    }
+    const state = `${item.mine ? 'm' : ''}${item.pending ? 'p' : ''}${item.failed ? 'f' : ''}${showName ? 'n' : ''}${moderate ? 'x' : ''}`;
+    if (state !== view.state) {
+      view.state = state;
+      const enter = view.node.classList.contains('enter');
+      view.node.className = ['msg', item.mine && 'mine', m.org && 'org', item.pending && 'pending', item.failed && 'failed', enter && 'enter'].filter(Boolean).join(' ');
+      if (showName && !view.who) {
+        view.who = whoNode(m);
+        view.node.prepend(view.who);
+      } else if (!showName && view.who) {
+        view.who.remove();
+        view.who = null;
+      }
+      fillMeta(view.meta, m, { pending: item.pending, failed: item.failed, moderate });
+    }
+    return view.node;
+  }
+
+  /** Met la liste à jour en ne touchant qu'aux messages ajoutés, retirés ou modifiés. Renvoie le nombre d'ajouts. */
   function paintLog() {
     const items = [];
     const msgs = log ? log.msgs : [];
@@ -264,31 +299,63 @@ export function mountChat(app, root) {
       items.push({ m: { id: o.id, pid: o.pid, name: participant ? participant.name : '', text: o.text, gif: o.gif, at: o.at }, mine: true, pending: !o.failed, failed: o.failed });
     }
     const moderate = canModerate();
-    const wanted = [];
+    const before = views.size;
+    const next = [];
     let prev = null;
     for (const item of items) {
       const author = item.m.org ? 'org' : item.m.pid;
       const showName = !item.mine && (!prev || prev.author !== author || item.m.at - prev.at > GROUP_MS);
       prev = { author, at: item.m.at };
-      const key = `${item.m.id}|${item.pending ? 'p' : item.failed ? 'f' : 'o'}|${showName ? 1 : 0}|${item.mine ? 1 : 0}|${moderate ? 1 : 0}`;
-      let node = nodes.get(key);
-      if (!node) node = messageNode(item.m, { ...item, showName });
-      wanted.push([key, node]);
+      next.push(viewFor(item, showName, moderate));
     }
-    nodes.clear();
-    for (const [key, node] of wanted) nodes.set(key, node);
-    if (!wanted.length) {
-      logNode.replaceChildren(el('p', { class: 'chat-empty', text: 'Aucun message pour l\'instant. Dis bonjour à tout le monde ! 👋' }));
-      return;
+    const wanted = new Set(items.map((item) => item.m.id));
+    let removed = 0;
+    for (const [id, view] of views) {
+      if (!wanted.has(id)) {
+        views.delete(id);
+        view.node.remove();
+        removed++;
+      }
     }
-    const current = Array.from(logNode.children);
-    const next = wanted.map(([, node]) => node);
-    if (current.length !== next.length || current.some((node, i) => node !== next[i])) logNode.replaceChildren(...next);
+    const added = views.size - (before - removed);
+    if (!next.length) {
+      if (!logNode.querySelector('.chat-empty')) logNode.replaceChildren(el('p', { class: 'chat-empty', text: 'Aucun message pour l\'instant. Dis bonjour à tout le monde ! 👋' }));
+      painted = true;
+      return 0;
+    }
+    const empty = logNode.querySelector('.chat-empty');
+    if (empty) empty.remove();
+    // insertions à leur place, sans détacher les nœuds déjà en place
+    let cursor = logNode.firstChild;
+    for (const node of next) {
+      if (cursor === node) {
+        cursor = cursor.nextSibling;
+      } else {
+        logNode.insertBefore(node, cursor);
+      }
+    }
+    painted = true;
+    return added;
   }
 
-  function scrollToEnd() {
-    logNode.scrollTop = logNode.scrollHeight;
+  const reduceMotion = () => {
+    try {
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return false;
+    }
+  };
+  let autoScrollUntil = 0;
+
+  function scrollToEnd(smooth = false) {
     $('#chat-jump').hidden = true;
+    const top = logNode.scrollHeight;
+    if (smooth && !reduceMotion() && typeof logNode.scrollTo === 'function') {
+      autoScrollUntil = Date.now() + 600; // pendant le défilement animé, on reste « collé » en bas
+      logNode.scrollTo({ top, behavior: 'smooth' });
+    } else {
+      logNode.scrollTop = top;
+    }
   }
 
   function paint({ arrived = false } = {}) {
@@ -297,8 +364,9 @@ export function mountChat(app, root) {
     $('#chat').hidden = !show;
     if (!show) return;
     const wasStuck = stick;
-    paintLog();
-    if (wasStuck) scrollToEnd();
+    const wasPainted = painted && logNode.clientHeight > 0;
+    const added = paintLog();
+    if (wasStuck) scrollToEnd(wasPainted && added > 0);
     else if (arrived) $('#chat-jump').hidden = false;
     const note = $('#chat-note');
     if (!participant && organiser) {
@@ -385,9 +453,15 @@ export function mountChat(app, root) {
     scrollToEnd();
   });
   logNode.addEventListener('scroll', () => {
+    if (Date.now() < autoScrollUntil) return; // notre propre défilement animé, pas l'utilisateur
     stick = logNode.scrollHeight - logNode.scrollTop - logNode.clientHeight < 40;
     if (stick) $('#chat-jump').hidden = true;
   }, { passive: true });
+  for (const type of ['wheel', 'touchstart', 'keydown']) {
+    logNode.addEventListener(type, () => {
+      autoScrollUntil = 0;
+    }, { passive: true });
+  }
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && unread) {
       unread = 0;

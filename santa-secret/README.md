@@ -18,7 +18,9 @@ découvre son résultat sans recharger la page.
    chez tout le monde, puis chacun reçoit **son cadeau à toucher** : le prénom ne s'affiche que
    lorsqu'on ouvre le cadeau, à l'abri des regards.
 4. L'organisateur **exporte le fichier `.txt`** (tous les tirages) et le garde de côté sans l'ouvrir :
-   c'est la sauvegarde si quelqu'un oublie son tirage.
+   c'est la sauvegarde si quelqu'un oublie son tirage. Il existe aussi en **page web `.html`**, qui
+   s'ouvre sans connexion : chaque tirage y est caché derrière le prénom de celui qui offre, on ne
+   dévoile que celui qu'on cherche.
 
 L'organisateur peut aussi retirer un prénom, refaire le tirage, supprimer un message du chat ou le
 vider, ou tout réinitialiser (la liste, le tirage **et le chat**).
@@ -101,7 +103,10 @@ tools/                outils : changer le mot de passe, refabriquer les GIF
 tests/                tests (non nécessaires au fonctionnement du site)
 ```
 
-Aucune étape de construction : ce sont des fichiers statiques.
+Aucune étape de construction : ce sont des fichiers statiques. Avant chaque mise en ligne, lancer
+`node santa-secret/tools/version.mjs` : chaque fichier est appelé avec la version du site
+(`js/core.js?v=…`), si bien qu'un simple rechargement suffit pour obtenir la nouvelle version au lieu
+de celle gardée en cache par le navigateur. La version s'affiche en bas de la page de l'organisateur.
 
 ## Tests
 

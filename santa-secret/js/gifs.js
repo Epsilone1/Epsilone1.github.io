@@ -30,7 +30,9 @@ export function gifInfo(ref) {
   if (ref.startsWith('p:')) {
     const item = GIF_PACK.find((g) => g.id === ref.slice(2));
     if (!item) return null;
-    return { src: new URL(`../gifs/${item.id}.gif`, import.meta.url).href, alt: item.alt, ...PACK_SIZE, pack: true };
+    const url = new URL(`../gifs/${item.id}.gif`, import.meta.url);
+    url.search = new URL(import.meta.url).search; // même version que le site (cache des navigateurs)
+    return { src: url.href, alt: item.alt, ...PACK_SIZE, pack: true };
   }
   return { src: ref, alt: 'GIF', w: 0, h: 0, pack: false };
 }

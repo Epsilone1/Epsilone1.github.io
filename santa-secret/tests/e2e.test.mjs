@@ -247,6 +247,16 @@ test('parcours complet : l’organisateur joue aussi, tirage en direct, export, 
     assert.match(text, new RegExp(`^${from}\\s+→ {2}${to}\\r$`, 'm'));
   }
   assert.match(text, /Participants : 4/);
+  // même chose en page web (.html), chaque tirage replié derrière le prénom de celui qui offre
+  await admin.click('#export-html-btn');
+  const [page] = await Promise.all([admin.waitForEvent('download'), confirmModal(admin)]);
+  assert.equal(page.suggestedFilename(), `santa-secret-${w.salon}.html`);
+  const html = readFileSync(await page.path(), 'utf8');
+  assert.match(html, /<!doctype html>/);
+  assert.doesNotMatch(html, /<script/i, 'aucun script dans la page exportée');
+  for (const [from, to] of Object.entries(results)) {
+    assert.match(html, new RegExp(`<summary><span class="from">${from}</span> offre à…</summary><p class="to">🎁 ${to}</p>`));
+  }
 
   // tout réinitialiser : annuler ne fait rien ; confirmer vide la liste, mais personne ne perd
   // le tirage qu'il a déjà reçu sans l'avoir décidé
@@ -891,7 +901,7 @@ test('chat : réservé aux inscrits, en direct, historique pour les retardataire
   await chatCount(camille, 4);
   await camille.waitForFunction(() => {
     const img = document.querySelector('#chat-log .msg:last-child img.msg-gif');
-    return !!img && /\/santa-secret\/gifs\/[a-z0-9-]+\.gif$/.test(img.src) && img.complete && img.naturalWidth > 0;
+    return !!img && /\/santa-secret\/gifs\/[a-z0-9-]+\.gif\?v=[A-Za-z0-9._-]+$/.test(img.src) && img.complete && img.naturalWidth > 0;
   }, null, { timeout: 12000 });
   assert.equal(await theo.isVisible('#chat-gifs'), false, 'le panneau se referme après l’envoi');
 

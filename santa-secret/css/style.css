@@ -3,7 +3,7 @@
 
 @font-face {
   font-family: "Mountains of Christmas";
-  src: url("../fonts/mountains-of-christmas-latin-700-normal.woff2?v=20261208-1840") format("woff2");
+  src: url("../fonts/mountains-of-christmas-latin-700-normal.woff2?v=20261210-1133") format("woff2");
   font-weight: 700;
   font-style: normal;
   font-display: swap;
@@ -991,3 +991,6 @@ details.more > summary {
 .chat.moderating .msg[data-pid] .msg-bubble { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; cursor: context-menu; }
 .chat .msg.pressing .msg-bubble { transform: scale(0.96); transition: transform 0.5s ease; }
 .chat .msg.pressing .msg-who { opacity: 0.6; }
+
+/* Visiteurs connectés qui n'ont pas encore entré leur prénom */
+.lookers { margin: 10px 0 0; }

@@ -5,9 +5,9 @@
 // monde (sujet c, conservé par les relais pour ceux qui arrivent). « Tout réinitialiser » l'efface.
 // Sur la page de l'organisateur, il écrit avec son prénom s'il est inscrit, sinon en tant
 // qu'« organisateur », et il peut supprimer un message.
-import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261208-1840';
-import { GIF_PACK, gifInfo } from './gifs.js?v=20261208-1840';
-import { el, toast, confirmDialog } from './ui.js?v=20261208-1840';
+import { PROTOCOL, MAX_CHAT_TEXT, cleanText, gifFromInput, parseChat, parseState, randomId } from './core.js?v=20261210-1133';
+import { GIF_PACK, gifInfo } from './gifs.js?v=20261210-1133';
+import { el, toast, confirmDialog } from './ui.js?v=20261210-1133';
 
 const TEMPLATE = `
   <section class="card chat" id="chat" hidden aria-labelledby="chat-title">

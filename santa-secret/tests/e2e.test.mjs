@@ -1052,3 +1052,47 @@ test('changer de prénom pendant que l’organisateur est absent : l’ancien pr
   await registered(paul);
   w.assertNoErrors();
 });
+
+test('visiteurs sans prénom : comptés chez l’organisateur et en salle d’attente, décomptés dès qu’ils s’inscrivent ou partent', async () => {
+  const w = world();
+  const admin = await w.activeAdmin();
+  const lookers = (page, selector, text) => page.waitForFunction(([sel, expected]) => {
+    const node = document.querySelector(sel);
+    return expected === '' ? !!node && node.hidden : !!node && !node.hidden && node.textContent === expected;
+  }, [selector, text], { timeout: 12000 });
+
+  // la page organisateur, elle, ne se compte pas
+  await lookers(admin, '#roster-lookers', '');
+  const camille = await w.guest('Camille');
+  await registered(camille);
+  await lookers(admin, '#roster-lookers', '');
+
+  const curieux = await w.guest();
+  await lookers(admin, '#roster-lookers', '👀 1 personne connectée n\'a pas encore entré son prénom');
+  await lookers(camille, '#wait-lookers', '👀 1 personne connectée n\'a pas encore entré son prénom');
+  const timide = await w.guest();
+  await lookers(admin, '#roster-lookers', '👀 2 personnes connectées n\'ont pas encore entré leur prénom');
+  await lookers(camille, '#wait-lookers', '👀 2 personnes connectées n\'ont pas encore entré leur prénom');
+
+  // l'un entre son prénom : il passe dans la liste
+  await join(curieux, 'Théo');
+  await registered(curieux);
+  await rosterCount(admin, 2);
+  await lookers(admin, '#roster-lookers', '👀 1 personne connectée n\'a pas encore entré son prénom');
+  await lookers(curieux, '#wait-lookers', '👀 1 personne connectée n\'a pas encore entré son prénom');
+
+  // l'autre ferme la page : il n'est plus compté
+  await timide.context().close();
+  await lookers(admin, '#roster-lookers', '');
+  await lookers(camille, '#wait-lookers', '');
+
+  // l'organisateur recharge : les visiteurs se re-signalent
+  const revenant = await w.guest();
+  await lookers(admin, '#roster-lookers', '👀 1 personne connectée n\'a pas encore entré son prénom');
+  await admin.reload();
+  await unlock(admin);
+  await admin.waitForSelector('#a-main:not([hidden])', { timeout: 15000 });
+  await lookers(admin, '#roster-lookers', '👀 1 personne connectée n\'a pas encore entré son prénom');
+  assert.ok(revenant);
+  w.assertNoErrors();
+});

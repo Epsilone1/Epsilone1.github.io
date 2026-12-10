@@ -3,12 +3,12 @@
 import {
   randomId, newIdentity, pairKey, sealResult, drawPairs, isValidDraw, nameKey, cleanName,
   parseState, parseJoin, parseSay, compareAuthority, formatExport, isId, isPublicKey, isValidName, MAX_PLAYERS,
-  cleanChatEntry, chatWindow, CHAT_KEEP, formatExportHtml,
-} from './core.js?v=20261208-1840';
-import { inviteUrl, VERSION } from './config.js?v=20261208-1840';
-import { sound } from './fx.js?v=20261208-1840';
-import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261208-1840';
-import qrcode from '../lib/qrcode.mjs?v=20261208-1840';
+  cleanChatEntry, chatWindow, CHAT_KEEP, formatExportHtml, lookersText, MAX_LOOKERS,
+} from './core.js?v=20261210-1133';
+import { inviteUrl, VERSION } from './config.js?v=20261210-1133';
+import { sound } from './fx.js?v=20261210-1133';
+import { el, showView, toast, confirmDialog, copyText, saveTextFile, keepAwake } from './ui.js?v=20261210-1133';
+import qrcode from '../lib/qrcode.mjs?v=20261210-1133';
 
 const VIEWS = `
   <section class="card view" id="a-boot">
@@ -57,6 +57,7 @@ const VIEWS = `
     <section class="card">
       <h3><span class="step-num">2</span><span id="roster-title">Les participants</span></h3>
       <p class="muted small" id="roster-hint"></p>
+      <p class="muted small lookers" id="roster-lookers" role="status" hidden></p>
       <div id="claims"></div>
       <div class="empty" id="roster-empty">Personne pour l'instant… partage le lien ! 🦌</div>
       <ul class="roster" id="roster" aria-label="Participants inscrits"></ul>
@@ -134,6 +135,8 @@ export function mountHost(app, root, { chat = null } = {}) {
   let chatTimer = 0;
   let lastChatAt = 0;
   let working = false;
+  const lookers = new Map(); // visiteur sans prénom -> dernier signe de vie
+  let lookShown = 0;
 
   /* ---------------- stockage ---------------- */
 
@@ -355,6 +358,7 @@ export function mountHost(app, root, { chat = null } = {}) {
       hpub: H.pub,
       inst: INST,
       crev: H.chatRev,
+      look: lookCount(),
       players: H.players.map((p) => ({ id: p.id, name: p.name })),
     };
   }
@@ -558,6 +562,41 @@ export function mountHost(app, root, { chat = null } = {}) {
     toast('Chat vidé 🧹');
   }
 
+  /* ---------------- visiteurs sans prénom ---------------- */
+
+  function lookCount() {
+    const now = Date.now();
+    for (const [vid, at] of lookers) {
+      if (now - at > T.lookSilence) lookers.delete(vid);
+    }
+    return lookers.size;
+  }
+
+  function onLook(msg) {
+    if (!isId(msg.vid)) return;
+    if (msg.off) lookers.delete(msg.vid);
+    else if (lookers.has(msg.vid) || lookers.size < MAX_LOOKERS) lookers.set(msg.vid, Date.now());
+    refreshLookers();
+  }
+
+  /** Met à jour l'affichage, et prévient les participants si le nombre a changé. */
+  function refreshLookers() {
+    const n = lookCount();
+    if (n === lookShown) return;
+    lookShown = n;
+    if (status === 'active') {
+      paintLookers();
+      requestState();
+    }
+  }
+
+  function paintLookers() {
+    const node = $('#roster-lookers');
+    const text = lookersText(lookShown);
+    node.hidden = !text;
+    node.textContent = text;
+  }
+
   /* ---------------- réseau : réception ---------------- */
 
   async function onMessage(path, msg, meta) {
@@ -572,6 +611,7 @@ export function mountHost(app, root, { chat = null } = {}) {
       });
     } else if (kind === 'q' && path.length === 1) {
       if (msg && (msg.t === 'hello' || msg.t === 'who')) requestState();
+      else if (msg && msg.t === 'look') onLook(msg);
       else if (msg && msg.t === 'sync') requestChat();
     } else if (kind === 'm' && path.length === 2 && isId(id)) {
       const say = parseSay(msg);
@@ -1129,6 +1169,7 @@ export function mountHost(app, root, { chat = null } = {}) {
       paintInvite();
       paintStatus();
       paintRoster();
+      paintLookers();
       paintActions();
       paintChatAdmin();
     }
@@ -1192,6 +1233,7 @@ export function mountHost(app, root, { chat = null } = {}) {
   }, T.heartbeat);
   setInterval(() => {
     syncAwake();
+    refreshLookers();
     if (status === 'active') {
       paintStatus();
       paintRoster();

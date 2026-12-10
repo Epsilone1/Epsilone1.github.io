@@ -2,10 +2,10 @@
 // Utilisé seul sur la page d'accueil, et en haut de la page de l'organisateur.
 import {
   cleanName, isValidName, nameKey, randomId, randomInt, newIdentity, pairKey, openResult,
-  parseState, parseNack, parseResult, compareAuthority, isId, isPublicKey, MAX_NAME_LENGTH,
-} from './core.js?v=20261208-1840';
-import { confettiBurst, sound, prefersReducedMotion } from './fx.js?v=20261208-1840';
-import { el, showView, toast, keepAwake } from './ui.js?v=20261208-1840';
+  parseState, parseNack, parseResult, compareAuthority, isId, isPublicKey, MAX_NAME_LENGTH, lookersText,
+} from './core.js?v=20261210-1133';
+import { confettiBurst, sound, prefersReducedMotion } from './fx.js?v=20261210-1133';
+import { el, showView, toast, keepAwake } from './ui.js?v=20261210-1133';
 
 const VIEWS = `
   <section class="card view" id="v-join" hidden>
@@ -40,6 +40,7 @@ const VIEWS = `
     <hr class="divider">
     <h3 class="center" id="wait-count">Les lutins inscrits</h3>
     <ul class="chips" id="wait-chips" aria-label="Participants inscrits"></ul>
+    <p class="center muted small lookers" id="wait-lookers" hidden></p>
     <p class="center"><button type="button" class="linklike" id="leave-btn">Ce n'est pas toi ? Changer de prénom</button></p>
   </section>
 
@@ -158,6 +159,10 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
   let announceTimer = 0;
   let downSince = Date.now(); // depuis quand aucun relais ne répond
   let lastLeaveAt = 0;
+  // Visiteur de cette page tant qu'aucun prénom n'est entré : l'organisateur compte ces visiteurs.
+  const VID = randomId(12);
+  let lookAt = 0;
+  let looking = false;
 
   /* ---------------- stockage ---------------- */
 
@@ -292,6 +297,23 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
     );
   }
 
+  /**
+   * Signale à l'organisateur qu'une personne est sur la page sans avoir encore entré son prénom,
+   * puis qu'elle ne l'est plus (prénom entré, page fermée). La page organisateur ne se compte pas.
+   */
+  function syncLook({ only = null, force = false } = {}) {
+    const wants = !embedded && !me && !busy;
+    if (wants) {
+      if (!force && only === null && looking && Date.now() - lookAt < T.presence) return;
+      if (only === null) lookAt = Date.now();
+      looking = true;
+      send('q', { t: 'look', vid: VID }, { only });
+    } else if (looking) {
+      looking = false;
+      send('q', { t: 'look', vid: VID, off: true }, {});
+    }
+  }
+
   /* ---------------- réseau : réception ---------------- */
 
   async function onMessage(path, msg, meta) {
@@ -319,6 +341,7 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
     if (changed) reconcile();
     else paintStatus();
     // L'organisateur vient de recharger sa page : on se re-signale pour qu'il nous voie en ligne.
+    if (rebooted && !meta.retain && looking) syncLook({ force: true });
     if (rebooted && !meta.retain && me && me.bound && !announceTimer) {
       announceTimer = setTimeout(() => {
         announceTimer = 0;
@@ -782,6 +805,7 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
     const n = players.length;
     $('#wait-count').textContent = n === 0 ? 'Les lutins arrivent…' : n === 1 ? '1 lutin inscrit' : `${n} lutins inscrits`;
     paintChips($('#wait-chips'), players);
+    paintLookers();
     const drawn = best && best.phase === 'drawn';
     $('#leave-btn').hidden = !!drawn && !!me.bound;
     $('#leave-btn').textContent = !me.bound && (drawn || isClaiming()) ? 'Annuler ma demande' : '✏️ Corriger mon prénom';
@@ -789,6 +813,13 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
     $('#wait-redo').hidden = !me.redo;
     $('#wait-warning').hidden = store.persistent;
     paintStatus();
+  }
+
+  function paintLookers() {
+    const node = $('#wait-lookers');
+    const text = lookersText(best ? best.look : 0);
+    node.hidden = !text;
+    node.textContent = text;
   }
 
   function paintResult() {
@@ -836,6 +867,7 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
   function paint() {
     syncAwake();
     syncChat();
+    syncLook();
     if (animating) return;
     if (!me) paintJoin();
     else if (hasCurrentResult()) paintResult();
@@ -955,6 +987,7 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
       const every = !me.bound ? T.pendingRetry : waitingResult ? T.resultRetry : T.presence;
       if (Date.now() - lastPresenceAt >= every) publishPresence();
     }
+    syncLook();
     flushLeaves();
     syncAwake();
     paintStatus();
@@ -965,6 +998,13 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
     const node = $('#wait-quip');
     if (node && !$('#v-wait').hidden) node.textContent = QUIPS[quipIndex % QUIPS.length];
   }, 4500);
+
+  window.addEventListener('pagehide', () => {
+    if (looking) {
+      looking = false;
+      send('q', { t: 'look', vid: VID, off: true }, {});
+    }
+  });
 
   net.subscribe([topic('h')]);
   if (me) net.subscribe(myTopics(me.pid));
@@ -982,6 +1022,7 @@ export function mountGuest(app, root, { embedded = false, chat = null } = {}) {
     onUp(index) {
       send('q', { t: 'hello' }, { only: index });
       if (me) publishPresence({ only: index });
+      syncLook({ only: index });
       flushLeaves({ only: index });
     },
   });

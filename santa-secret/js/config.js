@@ -1,8 +1,8 @@
 // Santa Secret — réglages.
-import { sanitizeRoom, DEFAULT_ROOM } from './core.js?v=20261208-1840';
+import { sanitizeRoom, DEFAULT_ROOM } from './core.js?v=20261210-1133';
 
 /** Version du site (mise à jour par tools/version.mjs) : elle figure dans l'adresse de chaque fichier. */
-export const VERSION = '20261208-1840';
+export const VERSION = '20261210-1133';
 
 /** Espace de noms : change-le si tu réutilises ce site ailleurs, pour ne pas partager les salons. */
 export const NAMESPACE = 'epsilone1.github.io/santa-secret';
@@ -30,6 +30,7 @@ export const TIMING = {
   pendingRetry: 4000, // un participant pas encore inscrit insiste
   hostSilence: 16000, // au-delà, on affiche « organisateur absent »
   playerSilence: 50000, // au-delà, un participant est affiché « hors ligne »
+  lookSilence: 70000, // au-delà, un visiteur sans prénom n'est plus compté (onglet en arrière-plan : ~1 signal/min)
   resultRetry: 3000, // tirage lancé mais résultat pas encore reçu : on le redemande
   settle: 1500, // délai de réflexion avant d'abandonner une inscription
   netTrouble: 9000, // au-delà sans aucun relais, on suggère de changer de réseau
@@ -70,6 +71,7 @@ export function resolveConfig(location = globalThis.location) {
         pendingRetry: 700,
         hostSilence: 3500,
         playerSilence: 5000,
+        lookSilence: 5000,
         resultRetry: 700,
         settle: 300,
         netTrouble: 2500,

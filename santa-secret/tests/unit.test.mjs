@@ -6,7 +6,7 @@ import {
   cleanName, isValidName, nameKey, sanitizeRoom,
   toB64u, fromB64u, deriveRoom, seal, unseal, newIdentity, isPublicKey, pairKey, sealResult, openResult,
   parseState, parseJoin, parseResult, parseNack, compareAuthority, formatExport, createStore, isId,
-  MAX_NAME_LENGTH, MAX_PLAYERS, DEFAULT_ROOM,
+  MAX_NAME_LENGTH, MAX_PLAYERS, DEFAULT_ROOM, lookersText, MAX_LOOKERS,
 } from '../js/core.js';
 
 test('randomInt reste dans les bornes et couvre toutes les valeurs', () => {
@@ -441,4 +441,18 @@ test('chat : liste noire, tous les messages de la personne sont remplacés avant
   assert.equal(parsed.msgs[0].blocked, true);
   assert.equal(parsed.msgs[1].blocked, undefined);
   assert.deepEqual(chatWindow(entries), entries, 'sans liste noire, rien ne change');
+});
+
+test('visiteurs sans prénom : nombre transmis dans l’état et phrase affichée', () => {
+  const ok = {
+    v: 1, t: 'state', host: 'hosthost', era: 5, seq: 9, sid: 'sidsid', phase: 'lobby', round: 0, hpub: 'A'.repeat(87), players: [],
+  };
+  assert.equal(parseState(ok).look, 0);
+  assert.equal(parseState({ ...ok, look: 3 }).look, 3);
+  assert.equal(parseState({ ...ok, look: -2 }).look, 0);
+  assert.equal(parseState({ ...ok, look: 'beaucoup' }).look, 0);
+  assert.equal(parseState({ ...ok, look: 1e9 }).look, MAX_LOOKERS);
+  assert.equal(lookersText(0), '');
+  assert.equal(lookersText(1), '👀 1 personne connectée n\'a pas encore entré son prénom');
+  assert.equal(lookersText(4), '👀 4 personnes connectées n\'ont pas encore entré leur prénom');
 });

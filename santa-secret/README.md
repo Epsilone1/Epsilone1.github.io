@@ -14,6 +14,8 @@ découvre son résultat sans recharger la page.
    dans le bloc tout en haut de la page.
 2. Il partage le lien (bouton « Copier », « Partager » ou QR code). Chaque participant entre son
    prénom et arrive en salle d'attente, où le **chat** s'ouvre dès que son prénom est validé.
+   Sous la liste, l'organisateur (et la salle d'attente) voit combien de personnes sont **connectées
+   sans avoir encore entré leur prénom** (« 👀 2 personnes connectées… »).
 3. Quand tout le monde est dans la liste, l'organisateur lance le tirage. Un compte à rebours démarre
    chez tout le monde, puis chacun reçoit **son cadeau à toucher** : le prénom ne s'affiche que
    lorsqu'on ouvre le cadeau, à l'abri des regards.

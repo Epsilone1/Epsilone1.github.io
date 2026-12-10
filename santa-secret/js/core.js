@@ -350,6 +350,8 @@ export function parseState(msg) {
     inst: isId(msg.inst) ? msg.inst : null,
     // version du chat : un participant en retard sait qu'il doit redemander l'historique
     crev: isCount(msg.crev) ? msg.crev : null,
+    // personnes sur la page d'inscription qui n'ont pas encore entré leur prénom
+    look: isCount(msg.look) ? Math.min(msg.look, MAX_LOOKERS) : 0,
     players,
   };
 }
@@ -410,6 +412,17 @@ export function compareAuthority(a, b) {
 /* ------------------------------------------------------------------ */
 // Les participants envoient leurs messages à l'organisateur, qui les range (c'est lui qui garde
 // l'historique, comme le reste) et republie les derniers pour tout le monde.
+
+/** Visiteurs sans prénom suivis au plus par l'organisateur. */
+export const MAX_LOOKERS = 500;
+
+/** Phrase « N personnes connectées n'ont pas encore entré leur prénom » (vide si personne). */
+export function lookersText(n) {
+  if (!Number.isSafeInteger(n) || n <= 0) return '';
+  return n === 1
+    ? '👀 1 personne connectée n\'a pas encore entré son prénom'
+    : `👀 ${n} personnes connectées n'ont pas encore entré leur prénom`;
+}
 
 export const MAX_CHAT_TEXT = 280; // caractères par message
 export const CHAT_KEEP = 200; // messages gardés par l'organisateur
